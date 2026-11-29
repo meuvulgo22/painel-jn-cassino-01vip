@@ -48,7 +48,68 @@ let usuarioAtual = null;
 let processamentoAtual = 0;
 let analiseAtual = null;
 let historicoRealAviator = [];
-let ultimosAlvosAviator = [];
+let processandoImagemCompartilhada = false;
+
+// Registra o Service Worker que recebe imagens pelo menu Compartilhar do Android.
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/service-worker.js").catch(error => {
+      console.error("Falha ao registrar o aplicativo JN 01 VIP:", error);
+    });
+  });
+}
+
+function abrirBancoCompartilhamento() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open("jn01vip-share", 1);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains("pending")) {
+        db.createObjectStore("pending", { keyPath: "id" });
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+async function consumirImagemCompartilhada() {
+  const dbShare = await abrirBancoCompartilhamento();
+  return new Promise((resolve, reject) => {
+    const tx = dbShare.transaction("pending", "readwrite");
+    const store = tx.objectStore("pending");
+    const request = store.get("latest");
+    let registro = null;
+    request.onsuccess = () => {
+      registro = request.result || null;
+      if (registro) store.delete("latest");
+    };
+    tx.oncomplete = () => { dbShare.close(); resolve(registro); };
+    tx.onerror = () => { dbShare.close(); reject(tx.error); };
+  });
+}
+
+async function processarImagemCompartilhada() {
+  if (!usuarioAtual || processandoImagemCompartilhada) return;
+  processandoImagemCompartilhada = true;
+  try {
+    const registro = await consumirImagemCompartilhada();
+    if (!registro?.blob) return;
+    abrirModulo("Aviator");
+    const arquivo = new File([registro.blob], registro.name || "historico-aviator.png", {
+      type: registro.type || registro.blob.type || "image/png"
+    });
+    await lerHistoricoPorImagem(arquivo, true);
+    const url = new URL(window.location.href);
+    url.searchParams.delete("shared");
+    history.replaceState({}, "", url.pathname + url.search + url.hash);
+  } catch (error) {
+    console.error("Erro ao receber imagem compartilhada:", error);
+    alert("Não foi possível abrir a imagem compartilhada. Tente compartilhar novamente.");
+  } finally {
+    processandoImagemCompartilhada = false;
+  }
+}
 
 function showScreen(screen) {
   loginScreen.hidden = screen !== "login";
@@ -111,20 +172,12 @@ $("btnSair").addEventListener("click", async () => {
 
 onAuthStateChanged(auth, user => {
   usuarioAtual = user;
-  ultimosAlvosAviator = [];
-  if (user) {
-    try {
-      const salvos = JSON.parse(localStorage.getItem(`jn01vip_aviator_alvos_${user.uid}`) || "[]");
-      if (Array.isArray(salvos)) {
-        ultimosAlvosAviator = salvos.map(Number).filter(n => Number.isFinite(n) && n >= 1.70 && n <= 10).slice(-8);
-      }
-    } catch {
-      ultimosAlvosAviator = [];
-    }
-  }
   processamentoAtual++;
   analiseAtual = null;
   showScreen(user ? "painel" : "login");
+  if (user && new URLSearchParams(location.search).has("shared")) {
+    processarImagemCompartilhada();
+  }
 });
 
 function traduzirErro(error) {
@@ -174,13 +227,10 @@ function abrirModulo(nome) {
 
     ${aviator ? `
     <section class="aviator-history-reader">
-      <div class="history-reader-heading">
-        <strong>📸 Ler histórico do Aviator</strong>
-        <small>Envie um print da aba “Histórico da ronda”.</small>
-      </div>
+      <strong>📸 Histórico recebido</strong>
+      <p id="aviatorHistoryStatus">Compartilhe um print com o JN 01 VIP para iniciar a leitura automaticamente.</p>
       <input id="aviatorHistoryImage" type="file" accept="image/png,image/jpeg,image/webp">
-      <button id="btnLerHistorico" type="button">LER HISTÓRICO DA IMAGEM</button>
-      <p id="aviatorHistoryStatus" aria-live="polite">A imagem será analisada pela IA.</p>
+      <button class="run-button" id="btnLerHistorico" type="button">LER PRINT</button>
       <div id="aviatorHistoryResults" hidden></div>
     </section>
     ` : ""}
@@ -237,7 +287,7 @@ function abrirModulo(nome) {
   });
 
   if (aviator) {
-    $("btnLerHistorico").addEventListener("click", lerHistoricoPorImagem);
+    $("btnLerHistorico").addEventListener("click", () => lerHistoricoPorImagem($("aviatorHistoryImage").files?.[0], false));
   }
 
   $("feedbackSuccess").addEventListener("click", () => {
@@ -283,7 +333,7 @@ async function carregarFeedback(nome) {
 
 /* CONSULTA À IA */
 
-async function consultarIA(nome, feedback, historicoReal = [], ultimosAlvos = []) {
+async function consultarIA(nome, feedback, historicoReal = []) {
   if (!usuarioAtual) {
     throw new Error("Sua sessão expirou. Entre novamente.");
   }
@@ -299,8 +349,7 @@ async function consultarIA(nome, feedback, historicoReal = [], ultimosAlvos = []
     body: JSON.stringify({
       jogo: nome,
       feedback,
-      historicoReal: nome === "Aviator" ? historicoReal : [],
-      ultimosAlvos: nome === "Aviator" ? ultimosAlvos : []
+      historicoReal: nome === "Aviator" ? historicoReal : []
     })
   });
 
@@ -342,126 +391,85 @@ async function consultarIA(nome, feedback, historicoReal = [], ultimosAlvos = []
   };
 }
 
-/* LEITURA DO HISTÓRICO REAL POR IMAGEM (AVIATOR) */
-
+/* LEITURA AUTOMÁTICA DO PRINT DO AVIATOR */
 function prepararImagemHistorico(file) {
   return new Promise((resolve, reject) => {
     if (!file || !["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
-      reject(new Error("Escolha uma imagem JPG, PNG ou WEBP."));
+      reject(new Error("Envie um print JPG, PNG ou WEBP."));
       return;
     }
-
     if (file.size > 8 * 1024 * 1024) {
-      reject(new Error("A imagem deve ter no máximo 8 MB."));
+      reject(new Error("O print deve ter no máximo 8 MB."));
       return;
     }
-
     const reader = new FileReader();
-
-    reader.onerror = () => reject(new Error("Não foi possível abrir a imagem."));
+    reader.onerror = () => reject(new Error("Não foi possível abrir o print."));
     reader.onload = () => {
-      const imagem = new Image();
-
-      imagem.onerror = () => reject(new Error("A imagem selecionada é inválida."));
-      imagem.onload = () => {
-        const limite = 1600;
-        const escala = Math.min(1, limite / Math.max(imagem.width, imagem.height));
+      const img = new Image();
+      img.onerror = () => reject(new Error("A imagem não é válida."));
+      img.onload = () => {
+        const scale = Math.min(1, 1600 / Math.max(img.width, img.height));
         const canvas = document.createElement("canvas");
-
-        canvas.width = Math.max(1, Math.round(imagem.width * escala));
-        canvas.height = Math.max(1, Math.round(imagem.height * escala));
-
-        const contexto = canvas.getContext("2d");
-        contexto.drawImage(imagem, 0, 0, canvas.width, canvas.height);
-
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
         const dataUrl = canvas.toDataURL("image/jpeg", 0.82);
-
         if (dataUrl.length > 4_000_000) {
-          reject(new Error("A imagem ficou muito grande. Envie um print menor."));
+          reject(new Error("O print ficou grande demais. Tente uma captura menor."));
           return;
         }
-
         resolve(dataUrl);
       };
-
-      imagem.src = reader.result;
+      img.src = reader.result;
     };
-
     reader.readAsDataURL(file);
   });
 }
 
-async function lerHistoricoPorImagem() {
-  const input = $("aviatorHistoryImage");
+async function lerHistoricoPorImagem(file, automatico = false) {
   const button = $("btnLerHistorico");
   const status = $("aviatorHistoryStatus");
   const results = $("aviatorHistoryResults");
-  const file = input?.files?.[0];
-
   if (!file) {
-    status.textContent = "Primeiro escolha um print do histórico.";
+    if (status) status.textContent = "Escolha ou compartilhe um print do histórico.";
     return;
   }
-
   if (!usuarioAtual) {
-    status.textContent = "Faça login novamente para continuar.";
+    if (status) status.textContent = "Entre na sua conta para analisar o print.";
     return;
   }
-
-  button.disabled = true;
-  button.textContent = "LENDO IMAGEM...";
-  status.textContent = "Preparando imagem para a IA...";
-  results.hidden = true;
-
+  if (button) { button.disabled = true; button.textContent = "LENDO PRINT..."; }
+  if (status) status.textContent = "Enviando o print para a IA identificar os multiplicadores...";
+  if (results) results.hidden = true;
   try {
     const imagem = await prepararImagemHistorico(file);
     const token = await usuarioAtual.getIdToken();
-
-    status.textContent = "A IA está identificando os multiplicadores...";
-
     const resposta = await fetch("/api/ai", {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": `Bearer ${token}`
-      },
-      body: JSON.stringify({
-        action: "ler_historico",
-        jogo: "Aviator",
-        imagem
-      })
+      headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
+      body: JSON.stringify({ action: "ler_historico", jogo: "Aviator", imagem })
     });
-
     let dados;
-    try {
-      dados = await resposta.json();
-    } catch {
-      throw new Error("O servidor retornou uma resposta inválida.");
-    }
-
-    if (!resposta.ok) {
-      throw new Error(dados.error || "Não foi possível ler a imagem.");
-    }
-
+    try { dados = await resposta.json(); }
+    catch { throw new Error("O servidor retornou uma resposta inválida."); }
+    if (!resposta.ok) throw new Error(dados.error || "Não foi possível ler o print.");
     if (!Array.isArray(dados.multiplicadores) || !dados.multiplicadores.length) {
       throw new Error("Não encontrei multiplicadores legíveis. Tente um print mais nítido.");
     }
-
     historicoRealAviator = dados.multiplicadores.slice(0, 80);
-
-    results.textContent =
-      `Multiplicadores identificados (${historicoRealAviator.length}): ` +
-      historicoRealAviator.join(" · ");
-    results.hidden = false;
-
-    status.textContent =
-      "Histórico lido. Ele será enviado como contexto na próxima análise do Aviator.";
+    if (results) {
+      results.textContent = `Multiplicadores identificados (${historicoRealAviator.length}): ${historicoRealAviator.join(" · ")}`;
+      results.hidden = false;
+    }
+    if (status) status.textContent = automatico
+      ? "Print recebido. Histórico lido; iniciando a análise automaticamente..."
+      : "Histórico lido. Ele será usado na próxima análise do Aviator.";
+    if (automatico) await processarModulo("Aviator");
   } catch (error) {
-    console.error("Erro ao ler histórico do Aviator:", error);
-    status.textContent = error.message || "Falha ao ler o histórico.";
+    console.error("Erro ao ler print do Aviator:", error);
+    if (status) status.textContent = error.message || "Falha ao ler o print.";
   } finally {
-    button.disabled = false;
-    button.textContent = "LER HISTÓRICO DA IMAGEM";
+    if (button) { button.disabled = false; button.textContent = "LER PRINT"; }
   }
 }
 
@@ -507,25 +515,9 @@ async function processarModulo(nome) {
 
     if (meuProcessamento !== processamentoAtual) return;
 
-    const resultado = await consultarIA(
-      nome,
-      feedback,
-      nome === "Aviator" ? historicoRealAviator : [],
-      nome === "Aviator" ? ultimosAlvosAviator : []
-    );
+    const resultado = await consultarIA(nome, feedback, nome === "Aviator" ? historicoRealAviator : []);
 
     if (meuProcessamento !== processamentoAtual) return;
-
-    if (nome === "Aviator" && resultado.multiplicador) {
-      const novoAlvo = Number(resultado.multiplicador.replace("x", ""));
-      ultimosAlvosAviator.push(novoAlvo);
-      ultimosAlvosAviator = ultimosAlvosAviator.slice(-8);
-      try {
-        localStorage.setItem(`jn01vip_aviator_alvos_${usuarioAtual.uid}`, JSON.stringify(ultimosAlvosAviator));
-      } catch (erro) {
-        console.warn("Não foi possível guardar os últimos alvos:", erro);
-      }
-    }
 
     analiseAtual = {
       jogo: nome,
@@ -535,15 +527,13 @@ async function processarModulo(nome) {
 
     if (nome === "Aviator") {
       $("aviatorMultiplier").textContent = resultado.multiplicador;
-      if (!("aviatorAttemptNote" in document) && !document.getElementById("aviatorAttemptNote")) {
-        $("aviatorTarget").insertAdjacentHTML(
-          "beforeend",
-          `<p class="aviator-attempt-note" id="aviatorAttemptNote">
-            <strong>Limite de tentativas</strong><br>
-            Faça no máximo 3 tentativas com este alvo. Se não atingir, encerre e aguarde uma nova análise.
-          </p>`
-        );
-      }
+      $("aviatorTarget").insertAdjacentHTML(
+  "beforeend",
+  `<p class="aviator-attempt-note">
+    <strong>Limite de tentativas</strong><br>
+    Faça no máximo 3 tentativas com este alvo. Se não atingir, encerre e aguarde uma nova análise.
+  </p>`
+);
       $("aviatorTarget").hidden = false;
       $("aiAnalysis").textContent = resultado.analise;
       $("combinationFootnote").textContent =
@@ -788,71 +778,14 @@ if (!document.getElementById("jnCombinationStyles")) {
     }
 
     .aviator-history-reader {
-      margin:16px 0;
-      padding:15px;
-      border:1px solid rgba(214,179,75,.28);
-      border-radius:12px;
-      background:linear-gradient(145deg,rgba(18,28,20,.96),rgba(7,12,9,.96));
+      margin:16px 0; padding:14px; border:1px solid rgba(214,179,75,.25);
+      border-radius:12px; background:rgba(10,16,11,.9);
     }
-
-    .history-reader-heading strong,
-    .history-reader-heading small {
-      display:block;
-    }
-
-    .history-reader-heading strong {
-      color:#f0e2a8;
-      font-size:13px;
-    }
-
-    .history-reader-heading small {
-      margin:6px 0 12px;
-      color:#aab5aa;
-      font-size:10px;
-      line-height:1.5;
-    }
-
-    #aviatorHistoryImage {
-      display:block;
-      width:100%;
-      margin:10px 0;
-      color:#dce5dc;
-      font-size:11px;
-    }
-
-    #btnLerHistorico {
-      width:100%;
-      min-height:43px;
-      padding:10px;
-      border:1px solid rgba(214,179,75,.45);
-      border-radius:8px;
-      background:linear-gradient(135deg,#b8953e,#806323);
-      color:#fff;
-      font-size:11px;
-      font-weight:800;
-      cursor:pointer;
-    }
-
-    #btnLerHistorico:disabled {
-      opacity:.55;
-      cursor:wait;
-    }
-
-    #aviatorHistoryStatus,
-    #aviatorHistoryResults {
-      margin-top:10px;
-      color:#aab5aa;
-      font-size:10px;
-      line-height:1.6;
-      overflow-wrap:anywhere;
-    }
-
-    #aviatorHistoryResults {
-      padding:10px;
-      border-radius:8px;
-      background:rgba(0,0,0,.24);
-      color:#e5c65f;
-    }
+    .aviator-history-reader strong { display:block; color:#e5c65f; font-size:13px; }
+    .aviator-history-reader p, #aviatorHistoryResults { margin-top:9px; color:#aab5aa; font-size:11px; line-height:1.6; overflow-wrap:anywhere; }
+    #aviatorHistoryImage { display:block; width:100%; margin:12px 0; color:#dce5dc; font-size:11px; }
+    #btnLerHistorico { width:100%; }
+    #aviatorHistoryResults { padding:10px; border-radius:8px; background:rgba(0,0,0,.25); color:#e5c65f; }
 
     @keyframes jnReveal {
       from { opacity:0; transform:translateY(7px); }
