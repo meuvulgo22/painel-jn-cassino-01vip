@@ -29,7 +29,7 @@ import {
 
 
 const firebaseConfig = {
-  apiKey: "AIzaSyA8vhxyWyPosdtOa-diXmrl-5DDnkLb82Q",
+  apiKey: "AIzaSyA8vhxyWyPosdtOa-diXmrl5DDnkLb82Q",
   authDomain: "painel-anac-gb.firebaseapp.com",
   projectId: "painel-anac-gb",
   storageBucket: "painel-anac-gb.firebasestorage.app",
@@ -97,7 +97,7 @@ async function garantirPerfil(user) {
   if (!user) return null;
 
   const referencia = doc(db, "usuarios", user.uid);
-  const resultado = await getDoc(referencia);
+  let resultado = await getDoc(referencia);
 
   if (!resultado.exists()) {
     const novoPerfil = {
@@ -105,16 +105,37 @@ async function garantirPerfil(user) {
       criadoEm: serverTimestamp()
     };
 
-    await setDoc(referencia, novoPerfil);
+    try {
+      await setDoc(referencia, novoPerfil);
+    } catch (erroCriacao) {
+      // Evita falha caso outra chamada tenha criado o perfil ao mesmo tempo.
+      resultado = await getDoc(referencia);
 
-    return {
-      email: user.email || "",
-      vipAtivo: false,
-      vipExpiraEm: null
-    };
+      if (!resultado.exists()) {
+        throw erroCriacao;
+      }
+    }
+
+    resultado = await getDoc(referencia);
+
+    if (!resultado.exists()) {
+      throw new Error("Não foi possível criar o perfil do usuário.");
+    }
   }
 
-  return resultado.data();
+  const dados = resultado.data();
+  const emailAtual = user.email || "";
+
+  // Corrige o e-mail ausente ou desatualizado no perfil existente.
+  if ((dados.email || "") !== emailAtual) {
+    await updateDoc(referencia, {
+      email: emailAtual
+    });
+
+    dados.email = emailAtual;
+  }
+
+  return dados;
 }
 
 function converterData(valor) {
