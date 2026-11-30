@@ -634,7 +634,7 @@ async function processarModulo(nome) {
 
   $("generatedCombination").hidden = true;
   $("feedbackArea").hidden = true;
-  $("aiAnalysis").textContent = "";
+  if ($("aiAnalysis")) $("aiAnalysis").textContent = "";
   $("aviatorTarget").hidden = true;
   if ($("pgPlan")) $("pgPlan").hidden = true;
 
