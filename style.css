@@ -106,3 +106,8 @@ body:after{inset:-55%;opacity:.8;filter:blur(1px);animation:premiumOrbit 34s lin
 @keyframes livePulse{0%,100%{opacity:1;box-shadow:0 0 9px #42e69a}50%{opacity:.45;box-shadow:0 0 2px #42e69a}}
 @media(max-width:420px){.pg-plan{padding:13px}.pg-sequence{gap:5px}.pg-chip{font-size:8px;min-height:49px}.pg-stat{padding:11px}.pg-stat strong{font-size:31px}}
 @media(prefers-reduced-motion:reduce){.pg-plan:before,.pg-chip,.pg-stat,.pg-live i,.topbar:after,.game-button:before,.run-button:after,.primary-button:after{animation:none!important}}
+
+
+/* Estado do contador e feedback sem escurecer os controles */
+#btnProcessar:disabled{opacity:.96!important;filter:saturate(.9)!important;color:#f7e7b0!important;border-color:rgba(242,207,112,.48)!important;box-shadow:0 8px 24px rgba(226,189,87,.12)!important;cursor:wait!important}
+.feedback-buttons button:disabled{opacity:.86!important;filter:none!important;cursor:default!important}

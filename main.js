@@ -50,6 +50,8 @@ let analiseAtual = null;
 let historicoRealAviator = [];
 let imagemHistoricoAviator = null;
 let urlPreviewAviator = null;
+let cooldownInterval = null;
+const GENERATION_COOLDOWN_MS = 60 * 1000;
 // Registra apenas o Service Worker básico do aplicativo. O envio de prints é manual no Aviator.
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
@@ -270,17 +272,13 @@ function abrirModulo(nome) {
         <div class="pg-stats" id="pgStats"></div>
         <div class="pg-sequence-title">SEQUÊNCIA SUGERIDA · 10 RODADAS</div>
         <div class="pg-sequence" id="pgSequence"></div>
-        <p class="pg-disclaimer">Os percentuais mostram apenas a divisão entre Turbo e Normal neste plano. Não são probabilidade de ganho nem previsão do jogo.</p>
       </section>
       ` : ""}
 
       <div id="aviatorTarget" class="aviator-target" hidden>
         <span>MULTIPLICADOR SUGERIDO</span>
         <strong id="aviatorMultiplier">--.--x</strong>
-        <small>Alvo recreativo, não é previsão de resultado.</small>
       </div>
-
-      <p class="combination-footnote" id="combinationFootnote"></p>
 
       <div class="feedback-area" id="feedbackArea" hidden>
         <p>Como foi o resultado dessa análise?</p>
@@ -311,6 +309,7 @@ function abrirModulo(nome) {
   $("btnProcessar").addEventListener("click", () => {
     processarModulo(nome);
   });
+  atualizarContagemCooldown(nome);
 
   if (aviator) {
     $("btnLerHistorico").addEventListener("click", () => lerHistoricoPorImagem($("aviatorHistoryImage").files?.[0] || imagemHistoricoAviator, false));
@@ -535,6 +534,58 @@ async function lerHistoricoPorImagem(file, automatico = false) {
 }
 
 /* PLANO VISUAL DOS JOGOS PG — não altera a chamada da IA */
+function chaveCooldown(nome) {
+  return `jn01vip:cooldown:${usuarioAtual?.uid || "visitante"}`;
+}
+
+function tempoRestanteCooldown(nome) {
+  try {
+    return Math.max(0, Number(localStorage.getItem(chaveCooldown(nome)) || 0) - Date.now());
+  } catch {
+    return 0;
+  }
+}
+
+function atualizarContagemCooldown(nome) {
+  if (cooldownInterval) window.clearInterval(cooldownInterval);
+  const button = $("btnProcessar");
+  const status = $("moduleStatus");
+  if (!button) return;
+
+  const atualizar = () => {
+    const restante = tempoRestanteCooldown(nome);
+    if (restante > 0) {
+      const segundos = Math.ceil(restante / 1000);
+      const mm = String(Math.floor(segundos / 60)).padStart(2, "0");
+      const ss = String(segundos % 60).padStart(2, "0");
+      button.disabled = true;
+      button.textContent = `AGUARDE ${mm}:${ss}`;
+      if (status && !status.textContent.includes("CONSULTANDO") && !status.textContent.includes("Preparando")) {
+        status.textContent = `Nova análise disponível em ${mm}:${ss}.`;
+      }
+      return true;
+    }
+    if (cooldownInterval) window.clearInterval(cooldownInterval);
+    cooldownInterval = null;
+    button.disabled = false;
+    button.textContent = "GERAR NOVA ANÁLISE";
+    if (status) status.textContent = "Você já pode solicitar uma nova análise.";
+    return false;
+  };
+
+  if (atualizar()) cooldownInterval = window.setInterval(atualizar, 1000);
+}
+
+function limparTextoResultado(texto) {
+  const avisos = /(?:não\s+(?:é|são|representa|representam)\s+(?:uma?\s+)?(?:previs[aã]o|garantia|probabilidade)|não\s+garante\s+(?:ganhos?|resultados?)|probabilidade\s+de\s+ganho|jogue\s+com\s+responsabilidade|apenas\s+para\s+fins\s+recreativos)/iu;
+  return String(texto || "")
+    .split(/(?<=[.!?])\s+|\n+/u)
+    .filter(trecho => !avisos.test(trecho))
+    .join(" ")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
 function gerarPlanoPG() {
   const turbo = 2 + Math.floor(Math.random() * 7); // 2 a 8, varia a cada geração
   const normal = 10 - turbo;
@@ -564,7 +615,17 @@ async function processarModulo(nome) {
 
   if (!button || button.disabled) return;
 
+  if (tempoRestanteCooldown(nome) > 0) {
+    atualizarContagemCooldown(nome);
+    return;
+  }
+
   const meuProcessamento = ++processamentoAtual;
+  try { localStorage.setItem(chaveCooldown(nome), String(Date.now() + GENERATION_COOLDOWN_MS)); } catch {}
+
+  if ($("feedbackSuccess")) $("feedbackSuccess").disabled = false;
+  if ($("feedbackFailure")) $("feedbackFailure").disabled = false;
+  if ($("feedbackStatus")) $("feedbackStatus").textContent = "";
 
   button.disabled = true;
   button.textContent = "CONSULTANDO IA...";
@@ -611,23 +672,12 @@ async function processarModulo(nome) {
 
     if (nome === "Aviator") {
       $("aviatorMultiplier").textContent = resultado.multiplicador;
-      let notaTentativas = $("aviatorTarget").querySelector(".aviator-attempt-note");
-      if (!notaTentativas) {
-        notaTentativas = document.createElement("p");
-        notaTentativas.className = "aviator-attempt-note";
-        notaTentativas.innerHTML = "<strong>Limite de tentativas</strong><br>Faça no máximo 3 tentativas com este alvo. Se não atingir, encerre e aguarde uma nova análise.";
-        $("aviatorTarget").appendChild(notaTentativas);
-      }
       $("aviatorTarget").hidden = false;
-      $("aiAnalysis").textContent = resultado.analise;
-      $("combinationFootnote").textContent =
-        "Formato exclusivo Aviator: multiplicador entre 1.70x e 10.00x.";
+      $("aiAnalysis").textContent = limparTextoResultado(resultado.analise);
     } else {
-      $("aiAnalysis").textContent = resultado.analise;
+      $("aiAnalysis").textContent = limparTextoResultado(resultado.analise);
       const plano = gerarPlanoPG();
       analiseAtual.distribuicao = plano;
-      $("combinationFootnote").textContent =
-        `Plano visual variável de 10 rodadas para ${nome}. A divisão Turbo/Normal não representa probabilidade de acerto.`;
     }
 
     $("generatedCombination").hidden = false;
@@ -652,7 +702,7 @@ async function processarModulo(nome) {
 
   } finally {
     if (meuProcessamento === processamentoAtual && button.isConnected) {
-      button.disabled = false;
+      atualizarContagemCooldown(nome);
     }
   }
 }
@@ -852,8 +902,9 @@ if (!document.getElementById("jnCombinationStyles")) {
     }
 
     .feedback-buttons button:disabled {
-      opacity:.45;
-      cursor:not-allowed;
+      opacity:.82;
+      filter:saturate(.9);
+      cursor:default;
     }
 
     .feedback-status {
