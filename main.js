@@ -264,6 +264,16 @@ function abrirModulo(nome) {
 
       <div id="aiAnalysis" class="ai-analysis"></div>
 
+      ${!aviator ? `
+      <section class="pg-plan" id="pgPlan" hidden aria-live="polite">
+        <div class="pg-plan-head"><div><span class="pg-kicker">DISTRIBUIÇÃO VARIÁVEL</span><h5>Plano de rodadas</h5></div><span class="pg-live"><i></i> GERADO</span></div>
+        <div class="pg-stats" id="pgStats"></div>
+        <div class="pg-sequence-title">SEQUÊNCIA SUGERIDA · 10 RODADAS</div>
+        <div class="pg-sequence" id="pgSequence"></div>
+        <p class="pg-disclaimer">Os percentuais mostram apenas a divisão entre Turbo e Normal neste plano. Não são probabilidade de ganho nem previsão do jogo.</p>
+      </section>
+      ` : ""}
+
       <div id="aviatorTarget" class="aviator-target" hidden>
         <span>MULTIPLICADOR SUGERIDO</span>
         <strong id="aviatorMultiplier">--.--x</strong>
@@ -524,6 +534,28 @@ async function lerHistoricoPorImagem(file, automatico = false) {
   }
 }
 
+/* PLANO VISUAL DOS JOGOS PG — não altera a chamada da IA */
+function gerarPlanoPG() {
+  const turbo = 2 + Math.floor(Math.random() * 7); // 2 a 8, varia a cada geração
+  const normal = 10 - turbo;
+  const sequencia = Array(turbo).fill("TURBO").concat(Array(normal).fill("NORMAL"));
+  for (let i = sequencia.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [sequencia[i], sequencia[j]] = [sequencia[j], sequencia[i]];
+  }
+  const stats = $("pgStats");
+  const sequence = $("pgSequence");
+  const plan = $("pgPlan");
+  if (!stats || !sequence || !plan) return { turbo, normal };
+  stats.innerHTML = `
+    <div class="pg-stat turbo-stat"><span>TURBO</span><strong>${turbo}</strong><small>${turbo * 10}% da distribuição</small><div class="pg-meter"><i style="width:${turbo * 10}%"></i></div></div>
+    <div class="pg-stat normal-stat"><span>NORMAL</span><strong>${normal}</strong><small>${normal * 10}% da distribuição</small><div class="pg-meter"><i style="width:${normal * 10}%"></i></div></div>
+  `;
+  sequence.innerHTML = sequencia.map((tipo, i) => `<span class="pg-chip ${tipo.toLowerCase()}" style="--i:${i}"><small>${String(i + 1).padStart(2,"0")}</small>${tipo}</span>`).join("");
+  plan.hidden = false;
+  return { turbo, normal, sequencia };
+}
+
 /* PROCESSAR MÓDULO */
 
 async function processarModulo(nome) {
@@ -541,6 +573,7 @@ async function processarModulo(nome) {
   $("feedbackArea").hidden = true;
   $("aiAnalysis").textContent = "";
   $("aviatorTarget").hidden = true;
+  if ($("pgPlan")) $("pgPlan").hidden = true;
 
   status.textContent = "Preparando análise...";
 
@@ -591,8 +624,10 @@ async function processarModulo(nome) {
         "Formato exclusivo Aviator: multiplicador entre 1.70x e 10.00x.";
     } else {
       $("aiAnalysis").textContent = resultado.analise;
+      const plano = gerarPlanoPG();
+      analiseAtual.distribuicao = plano;
       $("combinationFootnote").textContent =
-        `Análise textual do módulo ${nome}. Não representa previsão de resultado.`;
+        `Plano visual variável de 10 rodadas para ${nome}. A divisão Turbo/Normal não representa probabilidade de acerto.`;
     }
 
     $("generatedCombination").hidden = false;
