@@ -22,7 +22,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const firebaseConfig = {
-  apiKey: "AIzaSyCuPyJWr0aDNQ7vUiQ2JxzqNpBxZXozoQg",
+  apiKey: "AIzaSyCuPyJWr0aDNQ7vUiQ2JxzqNpBXZXozoQg",
   authDomain: "painel-anac-gb.firebaseapp.com",
   projectId: "painel-anac-gb",
   storageBucket: "painel-anac-gb.appspot.com",
@@ -54,11 +54,11 @@ let cooldownInterval = null;
 
 const GENERATION_COOLDOWN_MS = 60 * 1000;
 
-// Registra apenas o Service Worker básico do aplicativo.
+// Registra o Service Worker do aplicativo NEXORA.
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
     navigator.serviceWorker.register("/service-worker.js").catch(error => {
-      console.error("Falha ao registrar o aplicativo JN 01 VIP:", error);
+      console.error("Falha ao registrar o aplicativo NEXORA:", error);
     });
   });
 }
@@ -146,6 +146,7 @@ function traduzirErro(error) {
 
 /* PRINT DO AVIATOR: ARMAZENAMENTO LOCAL */
 
+// Mantido o nome antigo para preservar os prints já salvos.
 const PRINT_DB_NAME = "jn01vip-local-media";
 
 function abrirBancoPrint() {
@@ -288,7 +289,7 @@ function abrirModulo(nome) {
   workspace.innerHTML = `
     <div class="module-head">
       <h3>${nome.toUpperCase()}</h3>
-      <span class="module-badge">IA GRATUITA</span>
+      <span class="module-badge">NEXORA • IA</span>
     </div>
 
     <div class="terminal-window" aria-live="polite">
@@ -746,6 +747,7 @@ async function lerHistoricoPorImagem(file, automatico = false) {
 
 /* PLANO VISUAL DOS JOGOS PG */
 
+// Mantidas as chaves antigas para preservar os dados locais.
 function chaveCooldown(nome) {
   return `jn01vip:cooldown:${usuarioAtual?.uid || "visitante"}`;
 }
@@ -944,7 +946,6 @@ async function processarModulo(nome) {
     $("feedbackArea").hidden = true;
   }
 
-  // CORREÇÃO: aiAnalysis só existe no módulo Aviator.
   if ($("aiAnalysis")) {
     $("aiAnalysis").textContent = "";
   }
@@ -1009,8 +1010,6 @@ async function processarModulo(nome) {
           limparTextoResultado(resultado.analise, nome);
       }
     } else {
-      // CORREÇÃO PRINCIPAL:
-      // Os jogos PG não tentam mais acessar aiAnalysis.
       const plano = gerarPlanoPG();
       analiseAtual.distribuicao = plano;
     }
@@ -1123,20 +1122,23 @@ document.querySelectorAll("[data-game]").forEach(button => {
   });
 });
 
-/* ESTILOS */
+/* ESTILOS NEXORA — PRETO E DOURADO */
 
-if (!document.getElementById("jnCombinationStyles")) {
+if (!document.getElementById("nexoraCombinationStyles")) {
   const style = document.createElement("style");
-  style.id = "jnCombinationStyles";
+  style.id = "nexoraCombinationStyles";
 
   style.textContent = `
     .generated-combination {
       margin-top:18px;
       padding:17px;
-      border:1px solid rgba(214,179,75,.24);
-      border-radius:12px;
-      background:linear-gradient(145deg,rgba(18,28,20,.98),rgba(7,12,9,.98));
-      animation:jnReveal .35s ease both;
+      border:1px solid rgba(212,175,55,.30);
+      border-radius:14px;
+      background:
+        radial-gradient(ellipse at top right,rgba(212,175,55,.09),transparent 55%),
+        linear-gradient(145deg,#15130e,#080808 75%);
+      box-shadow:0 12px 35px rgba(0,0,0,.32);
+      animation:nexoraReveal .4s ease both;
     }
 
     .generated-combination[hidden],
@@ -1153,33 +1155,35 @@ if (!document.getElementById("jnCombinationStyles")) {
     }
 
     .combination-kicker {
-      color:#8d9990;
+      color:#b6a77b;
       font-size:9px;
-      letter-spacing:1.8px;
+      letter-spacing:2px;
     }
 
     .combination-heading h4 {
       margin-top:5px;
-      color:#f0f2ed;
+      color:#f5f0e3;
       font-size:16px;
       font-weight:700;
     }
 
     .combination-state {
-      padding:6px 9px;
-      border:1px solid rgba(53,217,130,.3);
+      padding:6px 10px;
+      border:1px solid rgba(212,175,55,.45);
       border-radius:30px;
-      color:#35d982;
+      background:rgba(212,175,55,.08);
+      color:#e4c66b;
       font-size:8px;
-      font-weight:700;
+      font-weight:800;
+      letter-spacing:1px;
     }
 
     .ai-analysis {
       padding:14px;
-      border:1px solid rgba(214,179,75,.2);
-      border-radius:9px;
-      background:rgba(0,0,0,.2);
-      color:#e5eae5;
+      border:1px solid rgba(212,175,55,.22);
+      border-radius:10px;
+      background:rgba(0,0,0,.42);
+      color:#eee8d8;
       font-size:13px;
       line-height:1.7;
       white-space:pre-wrap;
@@ -1188,33 +1192,37 @@ if (!document.getElementById("jnCombinationStyles")) {
 
     .aviator-target {
       margin-top:12px;
-      padding:20px 12px;
-      border:1px solid rgba(214,179,75,.35);
-      border-radius:12px;
-      background:linear-gradient(145deg,#17251a,#090e0a);
+      padding:22px 12px;
+      border:1px solid rgba(212,175,55,.42);
+      border-radius:14px;
+      background:
+        radial-gradient(ellipse at center,rgba(212,175,55,.13),transparent 72%),
+        linear-gradient(145deg,#17140d,#080808);
+      box-shadow:inset 0 0 25px rgba(212,175,55,.04);
       text-align:center;
     }
 
     .aviator-target span,
     .aviator-target small {
       display:block;
-      color:#aab5aa;
+      color:#b8ad91;
       font-size:10px;
-      letter-spacing:1px;
+      letter-spacing:1.5px;
     }
 
     .aviator-target strong {
       display:block;
       margin:12px 0;
-      color:#e5c65f;
+      color:#e8c75d;
       font-size:clamp(42px,12vw,62px);
       font-weight:900;
       line-height:1;
+      text-shadow:0 0 24px rgba(212,175,55,.22);
     }
 
     .combination-footnote {
       margin-top:12px;
-      color:#9aa49b;
+      color:#a9a18e;
       font-size:10px;
       line-height:1.6;
     }
@@ -1222,12 +1230,12 @@ if (!document.getElementById("jnCombinationStyles")) {
     .feedback-area {
       margin-top:17px;
       padding-top:14px;
-      border-top:1px solid rgba(214,179,75,.17);
+      border-top:1px solid rgba(212,175,55,.2);
     }
 
     .feedback-area > p:first-child {
       margin-bottom:10px;
-      color:#e5eae5;
+      color:#eee8d8;
       font-size:12px;
       font-weight:700;
     }
@@ -1241,55 +1249,63 @@ if (!document.getElementById("jnCombinationStyles")) {
     .feedback-buttons button {
       min-height:42px;
       padding:9px 7px;
-      border-radius:8px;
+      border-radius:9px;
       font-size:10px;
       font-weight:800;
       cursor:pointer;
+      transition:transform .2s ease,filter .2s ease;
+    }
+
+    .feedback-buttons button:active {
+      transform:scale(.97);
     }
 
     .feedback-success {
-      border:1px solid rgba(53,217,130,.4);
-      background:rgba(53,217,130,.1);
-      color:#55e49a;
+      border:1px solid rgba(212,175,55,.5);
+      background:rgba(212,175,55,.12);
+      color:#e8c75d;
     }
 
     .feedback-failure {
-      border:1px solid rgba(255,100,100,.35);
-      background:rgba(255,100,100,.08);
-      color:#ff9292;
+      border:1px solid rgba(180,160,120,.3);
+      background:rgba(255,255,255,.04);
+      color:#d2c8b1;
     }
 
     .feedback-buttons button:disabled {
-      opacity:.82;
-      filter:saturate(.9);
+      opacity:.65;
       cursor:default;
     }
 
     .feedback-status {
       margin-top:10px;
-      color:#aab5aa;
+      color:#b8ad91;
       font-size:10px;
       line-height:1.5;
     }
 
     .aviator-history-reader {
       margin:16px 0;
-      padding:14px;
-      border:1px solid rgba(214,179,75,.25);
-      border-radius:12px;
-      background:rgba(10,16,11,.9);
+      padding:15px;
+      border:1px solid rgba(212,175,55,.28);
+      border-radius:14px;
+      background:
+        radial-gradient(ellipse at top right,rgba(212,175,55,.07),transparent 60%),
+        linear-gradient(145deg,#14120d,#080808);
+      box-shadow:0 10px 28px rgba(0,0,0,.25);
     }
 
     .aviator-history-reader strong {
       display:block;
-      color:#e5c65f;
+      color:#e8c75d;
       font-size:13px;
+      letter-spacing:.6px;
     }
 
     .aviator-history-reader p,
     #aviatorHistoryResults {
       margin-top:9px;
-      color:#aab5aa;
+      color:#b8b09c;
       font-size:11px;
       line-height:1.6;
       overflow-wrap:anywhere;
@@ -1299,7 +1315,7 @@ if (!document.getElementById("jnCombinationStyles")) {
       display:block;
       width:100%;
       margin:12px 0;
-      color:#dce5dc;
+      color:#e5dfd0;
       font-size:11px;
     }
 
@@ -1308,16 +1324,17 @@ if (!document.getElementById("jnCombinationStyles")) {
     }
 
     #aviatorHistoryResults {
-      padding:10px;
-      border-radius:8px;
-      background:rgba(0,0,0,.25);
-      color:#e5c65f;
+      padding:11px;
+      border:1px solid rgba(212,175,55,.2);
+      border-radius:9px;
+      background:rgba(0,0,0,.35);
+      color:#e8c75d;
     }
 
-    @keyframes jnReveal {
+    @keyframes nexoraReveal {
       from {
         opacity:0;
-        transform:translateY(7px);
+        transform:translateY(10px);
       }
       to {
         opacity:1;
@@ -1330,9 +1347,19 @@ if (!document.getElementById("jnCombinationStyles")) {
         grid-template-columns:1fr;
       }
     }
+
+    @media(prefers-reduced-motion:reduce) {
+      .generated-combination {
+        animation:none;
+      }
+
+      .feedback-buttons button {
+        transition:none;
+      }
+    }
   `;
 
   document.head.appendChild(style);
 }
 
-console.log("JN 01 VIP: módulos e IA carregados.");
+console.log("NEXORA: módulos e IA carregados.");
