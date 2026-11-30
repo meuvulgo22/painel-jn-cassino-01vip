@@ -48,6 +48,8 @@ let usuarioAtual = null;
 let processamentoAtual = 0;
 let analiseAtual = null;
 let historicoRealAviator = [];
+let imagemHistoricoAviator = null;
+let urlPreviewAviator = null;
 // Registra apenas o Service Worker básico do aplicativo. O envio de prints é manual no Aviator.
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
@@ -138,6 +140,75 @@ function traduzirErro(error) {
     "Não foi possível concluir. Verifique a conexão.";
 }
 
+/* PRINT DO AVIATOR: ARMAZENAMENTO LOCAL NO APARELHO */
+const PRINT_DB_NAME = "jn01vip-local-media";
+function abrirBancoPrint() {
+  return new Promise((resolve, reject) => {
+    if (!("indexedDB" in window)) return reject(new Error("Armazenamento local indisponível neste navegador."));
+    const request = indexedDB.open(PRINT_DB_NAME, 1);
+    request.onupgradeneeded = () => {
+      const dbLocal = request.result;
+      if (!dbLocal.objectStoreNames.contains("prints")) dbLocal.createObjectStore("prints");
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error("Não foi possível abrir o armazenamento local."));
+  });
+}
+async function guardarPrintLocal(file) {
+  const dbLocal = await abrirBancoPrint();
+  await new Promise((resolve, reject) => {
+    const tx = dbLocal.transaction("prints", "readwrite");
+    tx.objectStore("prints").put({ blob: file, name: file.name, type: file.type, savedAt: Date.now() }, "aviator-history");
+    tx.oncomplete = resolve;
+    tx.onerror = () => reject(tx.error || new Error("Falha ao guardar o print neste aparelho."));
+  });
+  dbLocal.close();
+}
+async function recuperarPrintLocal() {
+  const dbLocal = await abrirBancoPrint();
+  const registro = await new Promise((resolve, reject) => {
+    const req = dbLocal.transaction("prints", "readonly").objectStore("prints").get("aviator-history");
+    req.onsuccess = () => resolve(req.result || null);
+    req.onerror = () => reject(req.error);
+  });
+  dbLocal.close();
+  if (!registro?.blob) return null;
+  return new File([registro.blob], registro.name || "historico-aviator.jpg", { type: registro.type || "image/jpeg" });
+}
+async function apagarPrintLocal() {
+  const dbLocal = await abrirBancoPrint();
+  await new Promise((resolve, reject) => {
+    const tx = dbLocal.transaction("prints", "readwrite");
+    tx.objectStore("prints").delete("aviator-history");
+    tx.oncomplete = resolve;
+    tx.onerror = () => reject(tx.error);
+  });
+  dbLocal.close();
+  imagemHistoricoAviator = null;
+  historicoRealAviator = [];
+  if (urlPreviewAviator) URL.revokeObjectURL(urlPreviewAviator);
+  urlPreviewAviator = null;
+}
+function exibirPreviewPrint(file) {
+  const preview = $("aviatorImagePreview");
+  if (!preview || !file) return;
+  if (urlPreviewAviator) URL.revokeObjectURL(urlPreviewAviator);
+  urlPreviewAviator = URL.createObjectURL(file);
+  preview.src = urlPreviewAviator;
+  preview.hidden = false;
+  imagemHistoricoAviator = file;
+}
+async function restaurarPrintAviator() {
+  try {
+    const file = await recuperarPrintLocal();
+    if (!file || !$("aviatorImagePreview")) return;
+    exibirPreviewPrint(file);
+    $("aviatorHistoryStatus").textContent = "Último print restaurado do armazenamento deste aparelho. Você pode ler novamente ou escolher outro.";
+  } catch (error) {
+    console.warn("Não foi possível restaurar o print salvo:", error);
+  }
+}
+
 /* MÓDULOS */
 
 const jogos = ["Tigre", "Touro", "Midas", "Aviator"];
@@ -170,11 +241,12 @@ function abrirModulo(nome) {
 
     ${aviator ? `
     <section class="aviator-history-reader">
-      <strong>📸 Histórico recebido</strong>
-      <p id="aviatorHistoryStatus">Escolha um print do histórico para visualizar e analisar.</p>
+      <div class="history-card-head"><span class="history-card-icon">▧</span><div><strong>ARQUIVO DO HISTÓRICO</strong><small>PRINT SALVO NESTE APARELHO</small></div><span class="history-live-dot"></span></div>
+      <p id="aviatorHistoryStatus">Selecione uma captura. A imagem ficará guardada neste aparelho para você voltar a usar.</p>
+      <label class="upload-zone" for="aviatorHistoryImage"><span class="upload-symbol">＋</span><b>ESCOLHER PRINT</b><small>JPG · PNG · WEBP</small></label>
       <input id="aviatorHistoryImage" type="file" accept="image/png,image/jpeg,image/webp">
-      <img id="aviatorImagePreview" alt="Prévia do print selecionado" hidden>
-      <button class="run-button" id="btnLerHistorico" type="button">LER PRINT</button>
+      <figure class="stored-image-frame"><img id="aviatorImagePreview" alt="Prévia do print armazenado" hidden><figcaption id="aviatorImageCaption">A prévia do print aparecerá aqui</figcaption></figure>
+      <div class="history-file-actions"><button class="run-button" id="btnLerHistorico" type="button">LER PRINT</button><button class="clear-image-button" id="btnRemoverPrint" type="button">REMOVER</button></div>
       <div id="aviatorHistoryResults" hidden></div>
     </section>
     ` : ""}
@@ -231,24 +303,42 @@ function abrirModulo(nome) {
   });
 
   if (aviator) {
-    $("btnLerHistorico").addEventListener("click", () => lerHistoricoPorImagem($("aviatorHistoryImage").files?.[0], false));
-    $("aviatorHistoryImage").addEventListener("change", event => {
+    $("btnLerHistorico").addEventListener("click", () => lerHistoricoPorImagem($("aviatorHistoryImage").files?.[0] || imagemHistoricoAviator, false));
+    $("aviatorHistoryImage").addEventListener("change", async event => {
       const file = event.target.files?.[0];
-      const preview = $("aviatorImagePreview");
-      if (!preview) return;
-      if (!file) { preview.hidden = true; preview.removeAttribute("src"); return; }
-      if (!file.type.startsWith("image/")) {
-        preview.hidden = true;
-        if ($("aviatorHistoryStatus")) $("aviatorHistoryStatus").textContent = "Selecione um arquivo de imagem JPG, PNG ou WEBP.";
+      if (!file) return;
+      if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+        $("aviatorHistoryStatus").textContent = "Selecione um arquivo JPG, PNG ou WEBP.";
         return;
       }
-      if (preview.dataset.objectUrl) URL.revokeObjectURL(preview.dataset.objectUrl);
-      const url = URL.createObjectURL(file);
-      preview.dataset.objectUrl = url;
-      preview.src = url;
-      preview.hidden = false;
-      $("aviatorHistoryStatus").textContent = "Print carregado. Confira a prévia e toque em LER PRINT.";
+      if (file.size > 8 * 1024 * 1024) {
+        $("aviatorHistoryStatus").textContent = "O print deve ter no máximo 8 MB.";
+        return;
+      }
+      exibirPreviewPrint(file);
+      $("aviatorImageCaption").textContent = file.name;
+      $("aviatorHistoryStatus").textContent = "Salvando print neste aparelho...";
+      try {
+        await guardarPrintLocal(file);
+        $("aviatorHistoryStatus").textContent = "Print armazenado neste aparelho. Confira a imagem e toque em LER PRINT.";
+      } catch (error) {
+        $("aviatorHistoryStatus").textContent = "Prévia carregada, mas não foi possível guardar permanentemente: " + error.message;
+      }
     });
+    $("btnRemoverPrint").addEventListener("click", async () => {
+      try {
+        await apagarPrintLocal();
+        const preview = $("aviatorImagePreview");
+        if (preview) { preview.hidden = true; preview.removeAttribute("src"); }
+        if ($("aviatorImageCaption")) $("aviatorImageCaption").textContent = "A prévia do print aparecerá aqui";
+        if ($("aviatorHistoryResults")) $("aviatorHistoryResults").hidden = true;
+        if ($("aviatorHistoryImage")) $("aviatorHistoryImage").value = "";
+        $("aviatorHistoryStatus").textContent = "Print removido do armazenamento deste aparelho.";
+      } catch (error) {
+        $("aviatorHistoryStatus").textContent = "Não foi possível remover o print: " + error.message;
+      }
+    });
+    restaurarPrintAviator();
   }
 
   $("feedbackSuccess").addEventListener("click", () => {
@@ -488,13 +578,13 @@ async function processarModulo(nome) {
 
     if (nome === "Aviator") {
       $("aviatorMultiplier").textContent = resultado.multiplicador;
-      $("aviatorTarget").insertAdjacentHTML(
-  "beforeend",
-  `<p class="aviator-attempt-note">
-    <strong>Limite de tentativas</strong><br>
-    Faça no máximo 3 tentativas com este alvo. Se não atingir, encerre e aguarde uma nova análise.
-  </p>`
-);
+      let notaTentativas = $("aviatorTarget").querySelector(".aviator-attempt-note");
+      if (!notaTentativas) {
+        notaTentativas = document.createElement("p");
+        notaTentativas.className = "aviator-attempt-note";
+        notaTentativas.innerHTML = "<strong>Limite de tentativas</strong><br>Faça no máximo 3 tentativas com este alvo. Se não atingir, encerre e aguarde uma nova análise.";
+        $("aviatorTarget").appendChild(notaTentativas);
+      }
       $("aviatorTarget").hidden = false;
       $("aiAnalysis").textContent = resultado.analise;
       $("combinationFootnote").textContent =
