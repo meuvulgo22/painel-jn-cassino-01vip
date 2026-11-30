@@ -51,58 +51,84 @@ function extrairImagem(dataUrl) {
   };
 }
 
-async function chamarOpenRouter(apiKey, messages, maxTokens = 300, temperature = 0.2) {
-  const response = await fetch(
-    "https://openrouter.ai/api/v1/chat/completions",
-    {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-        "X-Title": "JN 01 VIP"
-      },
-      body: JSON.stringify({
-        model: "openrouter/free",
-        messages,
-        temperature,
-        max_tokens: maxTokens
-      })
-    }
-  );
+async function chamarOpenRouter(apiKey, messages, maxTokens = 450, temperature = 0.2) {
+  // Ambos são modelos gratuitos listados pela OpenRouter; Gemma e Nemotron
+  // aceitam texto e imagem. O segundo funciona como alternativa se o primeiro falhar.
+  const modelosGratuitos = [
+    "google/gemma-4-26b-a4b-it:free",
+    "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"
+  ];
 
-  const data = await response.json();
+  let ultimoErro = null;
 
-  if (!response.ok) {
-    console.error("Erro OpenRouter:", data);
-    const codigo = Number(data?.error?.code || response.status);
-    if (codigo === 402) {
-      throw new Error("A OpenRouter bloqueou a solicitação por limite de créditos da chave. O modelo gratuito não foi disponibilizado para esta chave.");
+  for (const model of modelosGratuitos) {
+    let response;
+    let data;
+
+    try {
+      response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+          "X-Title": "JN 01 VIP"
+        },
+        body: JSON.stringify({
+          model,
+          messages,
+          temperature,
+          // O limite anterior era baixo demais para modelos que usam raciocínio.
+          max_tokens: maxTokens,
+          reasoning: { effort: "minimal" },
+          provider: { allow_fallbacks: true }
+        })
+      });
+
+      data = await response.json().catch(() => ({}));
+    } catch (error) {
+      ultimoErro = new Error(`Falha de conexão com o modelo gratuito (${model}): ${error.message}`);
+      continue;
     }
-    if (codigo === 429) {
-      const erro = new Error("O limite temporário da IA gratuita foi atingido. Aguarde alguns minutos e tente novamente.");
-      erro.statusCode = 429;
-      throw erro;
+
+    if (!response.ok) {
+      const codigo = Number(data?.error?.code || response.status);
+      const mensagem = data?.error?.message || `HTTP ${response.status}`;
+      console.error("OpenRouter falhou", { model, status: response.status, code: codigo, message: mensagem });
+      ultimoErro = new Error(`Modelo gratuito indisponível (${codigo}): ${mensagem}`);
+      ultimoErro.statusCode = codigo === 429 ? 429 : (codigo === 402 ? 402 : 503);
+      // 402 é um bloqueio da conta/chave; tentar outro modelo não resolve.
+      if (codigo === 402) break;
+      continue;
     }
-    if (codigo === 404 || codigo === 503) {
-      const erro = new Error("Os modelos gratuitos compatíveis estão indisponíveis no momento. Tente novamente mais tarde.");
-      erro.statusCode = 503;
-      throw erro;
+
+    const escolha = data?.choices?.[0];
+    const mensagem = escolha?.message || {};
+    const conteudo = mensagem.content;
+    const texto = Array.isArray(conteudo)
+      ? conteudo.map(parte => typeof parte === "string" ? parte : (parte?.text || "")).join("\n")
+      : String(conteudo || "");
+
+    if (texto.trim()) {
+      console.info("JN01 resposta recebida", { model: data.model || model, finish_reason: escolha?.finish_reason });
+      return texto.trim();
     }
-    const erro = new Error(data?.error?.message || `Falha na IA gratuita (HTTP ${response.status}).`);
-    erro.statusCode = codigo === 402 ? 503 : 502;
-    throw erro;
+
+    const reasoningTokens = data?.usage?.completion_tokens_details?.reasoning_tokens ?? null;
+    console.warn("OpenRouter retornou conteúdo vazio", {
+      model: data.model || model,
+      finish_reason: escolha?.finish_reason || null,
+      completion_tokens: data?.usage?.completion_tokens ?? null,
+      reasoning_tokens: reasoningTokens
+    });
+    ultimoErro = new Error(
+      escolha?.finish_reason === "length"
+        ? "O modelo gratuito usou o limite de tokens no raciocínio e não conseguiu concluir a resposta. Tente novamente."
+        : "O modelo gratuito respondeu vazio. A alternativa gratuita também será tentada."
+    );
+    ultimoErro.statusCode = 503;
   }
 
-  const conteudo = data.choices?.[0]?.message?.content;
-  const texto = Array.isArray(conteudo)
-    ? conteudo.map(parte => typeof parte === "string" ? parte : (parte?.text || "")).join("\n")
-    : String(conteudo || "");
-
-  if (!texto.trim()) {
-    throw new Error("A IA gratuita não retornou uma resposta. Tente novamente.");
-  }
-
-  return texto.trim();
+  throw ultimoErro || Object.assign(new Error("Os modelos gratuitos estão temporariamente indisponíveis. Tente novamente mais tarde."), { statusCode: 503 });
 }
 
 function normalizarMultiplicadores(conteudo) {
@@ -178,7 +204,7 @@ REGRAS OBRIGATÓRIAS:
         { type: "image_url", image_url: { url: imagem.dataUrl } }
       ]
     }
-  ], 260);
+  ], 500);
 
   const validos = normalizarMultiplicadores(conteudo);
   return validos;
@@ -242,7 +268,7 @@ export default async function handler(req, res) {
       : [];
 
     let prompt;
-    let maxTokens = 120;
+    let maxTokens = 450;
     let alvosRecentes = [];
 
     if (jogo === "Aviator") {
@@ -275,7 +301,7 @@ Não afirme que o número é uma previsão nem que será atingido.
 Não invente padrões ou prometa ganhos.
 Responda SOMENTE com um número, por exemplo: 2.45
 `;
-      maxTokens = 40;
+      maxTokens = 180;
     } else {
       prompt = `
 Você é a IA gratuita de análise do painel JN 01 VIP. Responda de forma curta para economizar tokens.
