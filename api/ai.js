@@ -51,84 +51,99 @@ function extrairImagem(dataUrl) {
   };
 }
 
-async function chamarOpenRouter(apiKey, messages, maxTokens = 450, temperature = 0.2) {
-  // Ambos são modelos gratuitos listados pela OpenRouter; Gemma e Nemotron
-  // aceitam texto e imagem. O segundo funciona como alternativa se o primeiro falhar.
-  const modelosGratuitos = [
-    "google/gemma-4-26b-a4b-it:free",
-    "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"
-  ];
+async function chamarOpenRouter(apiKey, messages, maxTokens = 320, temperature = 0.2, precisaImagem = false) {
+  // Ordem de tentativa: modelos gratuitos com visão/texto e, por último,
+  // roteador automático da OpenRouter. O raciocínio é explicitamente desligado.
+  const modelos = precisaImagem
+    ? [
+        "google/gemma-4-26b-a4b-it:free",
+        "nvidia/nemotron-3.5-super-vl:free",
+        "openrouter/free"
+      ]
+    : [
+        "google/gemma-4-26b-a4b-it:free",
+        "nvidia/nemotron-3-ultra-550b-a55b:free",
+        "openrouter/free"
+      ];
 
   let ultimoErro = null;
-
-  for (const model of modelosGratuitos) {
-    let response;
-    let data;
-
-    try {
-      response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          "Content-Type": "application/json",
-          "X-Title": "JN 01 VIP"
-        },
-        body: JSON.stringify({
-          model,
-          messages,
-          temperature,
-          // O limite anterior era baixo demais para modelos que usam raciocínio.
-          max_tokens: maxTokens,
-          reasoning: { effort: "minimal" },
-          provider: { allow_fallbacks: true }
-        })
+  for (const model of modelos) {
+    for (const tentativa of [0, 1]) {
+      const mensagens = tentativa === 0 ? messages : messages.map((m, i) => {
+        if (i !== messages.length - 1 || typeof m.content !== "string") return m;
+        return { ...m, content: `${m.content}\nResponda diretamente, sem explicar o raciocínio. Seja breve e conclua a resposta.` };
       });
+      const limite = tentativa === 0 ? maxTokens : Math.min(1400, Math.max(900, maxTokens * 2));
+      let response, data;
+      try {
+        response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${apiKey}`,
+            "Content-Type": "application/json",
+            "X-Title": "JN 01 VIP"
+          },
+          body: JSON.stringify({
+            model,
+            messages: mensagens,
+            temperature,
+            max_tokens: limite,
+            reasoning: { enabled: false, effort: "none" },
+            provider: { allow_fallbacks: true }
+          })
+        });
+        data = await response.json().catch(() => ({}));
+      } catch (error) {
+        ultimoErro = new Error(`Falha de conexão com ${model}: ${error.message}`);
+        continue;
+      }
 
-      data = await response.json().catch(() => ({}));
-    } catch (error) {
-      ultimoErro = new Error(`Falha de conexão com o modelo gratuito (${model}): ${error.message}`);
-      continue;
+      if (!response.ok) {
+        const code = Number(data?.error?.code || response.status);
+        const message = data?.error?.message || `HTTP ${response.status}`;
+        console.error("OpenRouter falhou", { model, status: response.status, code, message });
+        ultimoErro = new Error(code === 429
+          ? "Limite temporário da IA gratuita atingido. Aguarde alguns minutos e tente novamente."
+          : code === 402
+            ? "A OpenRouter recusou a chamada gratuita para esta chave. Confira se a conta ainda tem acesso ao catálogo gratuito."
+            : `Modelo gratuito indisponível (${code}): ${message}`);
+        ultimoErro.statusCode = code === 429 ? 429 : (code === 402 ? 503 : 502);
+        if (code === 402 || code === 401) break;
+        continue;
+      }
+
+      const choice = data?.choices?.[0];
+      const content = choice?.message?.content;
+      const text = Array.isArray(content)
+        ? content.map(part => typeof part === "string" ? part : (part?.text || "")).join("\n")
+        : String(content || "");
+      if (text.trim() && choice?.finish_reason !== "length") {
+        console.info("JN01 resposta recebida", {
+          model: data.model || model,
+          finish_reason: choice?.finish_reason || null,
+          reasoning_tokens: data?.usage?.completion_tokens_details?.reasoning_tokens ?? 0
+        });
+        return text.trim();
+      }
+
+      console.warn("Resposta gratuita incompleta/vazia", {
+        model: data?.model || model,
+        finish_reason: choice?.finish_reason || null,
+        completion_tokens: data?.usage?.completion_tokens ?? null,
+        reasoning_tokens: data?.usage?.completion_tokens_details?.reasoning_tokens ?? null
+      });
+      ultimoErro = new Error(choice?.finish_reason === "length"
+        ? `O modelo ${data?.model || model} encerrou antes de concluir. Tentando outra opção gratuita.`
+        : `O modelo ${data?.model || model} não retornou texto. Tentando outra opção gratuita.`);
+      ultimoErro.statusCode = 503;
+      // Não repetir o mesmo modelo após atingir o limite de saída.
+      break;
     }
-
-    if (!response.ok) {
-      const codigo = Number(data?.error?.code || response.status);
-      const mensagem = data?.error?.message || `HTTP ${response.status}`;
-      console.error("OpenRouter falhou", { model, status: response.status, code: codigo, message: mensagem });
-      ultimoErro = new Error(`Modelo gratuito indisponível (${codigo}): ${mensagem}`);
-      ultimoErro.statusCode = codigo === 429 ? 429 : (codigo === 402 ? 402 : 503);
-      // 402 é um bloqueio da conta/chave; tentar outro modelo não resolve.
-      if (codigo === 402) break;
-      continue;
-    }
-
-    const escolha = data?.choices?.[0];
-    const mensagem = escolha?.message || {};
-    const conteudo = mensagem.content;
-    const texto = Array.isArray(conteudo)
-      ? conteudo.map(parte => typeof parte === "string" ? parte : (parte?.text || "")).join("\n")
-      : String(conteudo || "");
-
-    if (texto.trim()) {
-      console.info("JN01 resposta recebida", { model: data.model || model, finish_reason: escolha?.finish_reason });
-      return texto.trim();
-    }
-
-    const reasoningTokens = data?.usage?.completion_tokens_details?.reasoning_tokens ?? null;
-    console.warn("OpenRouter retornou conteúdo vazio", {
-      model: data.model || model,
-      finish_reason: escolha?.finish_reason || null,
-      completion_tokens: data?.usage?.completion_tokens ?? null,
-      reasoning_tokens: reasoningTokens
-    });
-    ultimoErro = new Error(
-      escolha?.finish_reason === "length"
-        ? "O modelo gratuito usou o limite de tokens no raciocínio e não conseguiu concluir a resposta. Tente novamente."
-        : "O modelo gratuito respondeu vazio. A alternativa gratuita também será tentada."
-    );
-    ultimoErro.statusCode = 503;
   }
-
-  throw ultimoErro || Object.assign(new Error("Os modelos gratuitos estão temporariamente indisponíveis. Tente novamente mais tarde."), { statusCode: 503 });
+  throw ultimoErro || Object.assign(
+    new Error("Os modelos gratuitos estão temporariamente indisponíveis. Tente novamente mais tarde."),
+    { statusCode: 503 }
+  );
 }
 
 function normalizarMultiplicadores(conteudo) {
@@ -204,7 +219,7 @@ REGRAS OBRIGATÓRIAS:
         { type: "image_url", image_url: { url: imagem.dataUrl } }
       ]
     }
-  ], 500);
+  ], 1200, 0.1, true);
 
   const validos = normalizarMultiplicadores(conteudo);
   return validos;
@@ -268,7 +283,7 @@ export default async function handler(req, res) {
       : [];
 
     let prompt;
-    let maxTokens = 450;
+    let maxTokens = 850;
     let alvosRecentes = [];
 
     if (jogo === "Aviator") {
@@ -301,7 +316,7 @@ Não afirme que o número é uma previsão nem que será atingido.
 Não invente padrões ou prometa ganhos.
 Responda SOMENTE com um número, por exemplo: 2.45
 `;
-      maxTokens = 180;
+      maxTokens = 160;
     } else {
       prompt = `
 Você é a IA gratuita de análise do painel JN 01 VIP. Responda de forma curta para economizar tokens.
