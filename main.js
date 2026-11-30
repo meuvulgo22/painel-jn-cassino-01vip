@@ -129,7 +129,13 @@ onAuthStateChanged(auth, user => {
   showScreen(user ? "painel" : "login");
 });
 
+
 function traduzirErro(error) {
+  console.error("ERRO REAL DO FIREBASE:", {
+    code: error?.code,
+    message: error?.message
+  });
+
   const mensagens = {
     "auth/invalid-email": "O e-mail informado não é válido.",
     "auth/user-not-found": "Conta não encontrada.",
@@ -137,11 +143,19 @@ function traduzirErro(error) {
     "auth/invalid-credential": "E-mail ou senha incorretos.",
     "auth/email-already-in-use": "Este e-mail já possui cadastro.",
     "auth/weak-password": "A senha precisa ter pelo menos 6 caracteres.",
-    "auth/too-many-requests": "Muitas tentativas. Aguarde e tente novamente."
+    "auth/too-many-requests": "Muitas tentativas. Aguarde e tente novamente.",
+    "auth/network-request-failed": "Falha de conexão com o Firebase. Verifique sua internet.",
+    "auth/unauthorized-domain": "Este domínio não está autorizado no Firebase.",
+    "auth/operation-not-allowed": "O login por e-mail e senha está desativado no Firebase.",
+    "auth/user-disabled": "Esta conta foi desativada.",
+    "auth/invalid-api-key": "A chave de configuração do Firebase é inválida.",
+    "auth/internal-error": "O Firebase apresentou um erro interno."
   };
 
-  return mensagens[error.code] ||
-    "Não foi possível concluir. Verifique a conexão.";
+  return mensagens[error?.code] ||
+    `Erro no login (${error?.code || "desconhecido"}). ${error?.message || "Verifique o Firebase."}`;
+}
+
 }
 
 /* PRINT DO AVIATOR: ARMAZENAMENTO LOCAL */
