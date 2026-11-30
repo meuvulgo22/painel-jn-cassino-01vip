@@ -31,7 +31,7 @@ import {
 // CONFIGURAÇÃO FIREBASE
 
 const firebaseConfig = {
-  apiKey: "AIzaSyA8vhxyWyPosdtOa-diXmrl5DDnkLb82Q",
+  apiKey: "AIzaSyA8vhxyWyPosdtOa-diXmrl-5DDnkLb82Q",
   authDomain: "painel-anac-gb.firebaseapp.com",
   projectId: "painel-anac-gb",
   storageBucket: "painel-anac-gb.firebasestorage.app",
