@@ -1,6 +1,1 @@
-{
-  "type": "module",
-  "dependencies": {
-    "jose": "^6.1.0"
-  }
-}
+{"name":"jn01vip","version":"2.0.0","private":true,"type":"module","dependencies":{"jose":"^5.9.6"}}
