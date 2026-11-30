@@ -254,26 +254,18 @@ function abrirModulo(nome) {
     ` : ""}
 
     <section class="generated-combination" id="generatedCombination" hidden>
+      ${aviator ? `
       <div class="combination-heading">
-        <div>
-          <span class="combination-kicker">
-            ${aviator ? "ALVO RECREATIVO" : "INTELIGÊNCIA ARTIFICIAL"}
-          </span>
-          <h4>${aviator ? "Multiplicador gerado" : `Análise do ${nome}`}</h4>
-        </div>
+        <div><span class="combination-kicker">ALVO RECREATIVO</span><h4>Multiplicador gerado</h4></div>
         <span class="combination-state">GERADO</span>
       </div>
-
       <div id="aiAnalysis" class="ai-analysis"></div>
-
-      ${!aviator ? `
+      ` : `
       <section class="pg-plan" id="pgPlan" hidden aria-live="polite">
-        <div class="pg-plan-head"><div><span class="pg-kicker">DISTRIBUIÇÃO VARIÁVEL</span><h5>Plano de rodadas</h5></div><span class="pg-live"><i></i> GERADO</span></div>
+        <div class="pg-plan-head"><span class="pg-kicker">DISTRIBUIÇÃO VARIÁVEL</span><span class="pg-live"><i></i> GERADO</span></div>
         <div class="pg-stats" id="pgStats"></div>
-        <div class="pg-sequence-title">SEQUÊNCIA · 10 RODADAS</div>
-        <div class="pg-sequence" id="pgSequence"></div>
       </section>
-      ` : ""}
+      `}
 
       <div id="aviatorTarget" class="aviator-target" hidden>
         <span>MULTIPLICADOR SUGERIDO</span>
@@ -604,17 +596,15 @@ function gerarPlanoPG() {
     [sequencia[i], sequencia[j]] = [sequencia[j], sequencia[i]];
   }
   const stats = $("pgStats");
-  const sequence = $("pgSequence");
   const plan = $("pgPlan");
   try { localStorage.setItem(chavePlano, JSON.stringify({ turbo })); } catch {}
-  if (!stats || !sequence || !plan) return { turbo, normal };
+  if (!stats || !plan) return { turbo, normal };
   // Remove qualquer aviso/rodapé legado que tenha ficado dentro do cartão visual.
   plan.querySelectorAll("p, .pg-disclaimer, .pg-note, .pg-footnote").forEach(el => el.remove());
   stats.innerHTML = `
     <div class="pg-stat turbo-stat"><span>TURBO</span><strong>${turbo}</strong><small>${turbo * 10}%</small><div class="pg-meter"><i style="width:${turbo * 10}%"></i></div></div>
     <div class="pg-stat normal-stat"><span>NORMAL</span><strong>${normal}</strong><small>${normal * 10}%</small><div class="pg-meter"><i style="width:${normal * 10}%"></i></div></div>
   `;
-  sequence.innerHTML = sequencia.map((tipo, i) => `<span class="pg-chip ${tipo.toLowerCase()}" style="--i:${i}"><small>${String(i + 1).padStart(2,"0")}</small>${tipo}</span>`).join("");
   plan.hidden = false;
   return { turbo, normal, sequencia };
 }

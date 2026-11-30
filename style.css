@@ -117,3 +117,9 @@ body:after{inset:-55%;opacity:.8;filter:blur(1px);animation:premiumOrbit 34s lin
 #pgPlan .pg-disclaimer,
 #pgPlan .pg-note,
 #pgPlan .pg-footnote { display: none !important; }
+
+/* PG: exibir exclusivamente o cabeçalho da distribuição e os cards Turbo/Normal. */
+#pgPlan{padding-top:18px}
+#pgPlan .pg-plan-head{justify-content:space-between;margin-bottom:18px}
+#pgPlan .pg-kicker{display:block;font-size:12px;letter-spacing:2.2px;font-weight:900;color:#f0d47d}
+#pgPlan .pg-stats{margin-top:0}
