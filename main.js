@@ -270,7 +270,7 @@ function abrirModulo(nome) {
       <section class="pg-plan" id="pgPlan" hidden aria-live="polite">
         <div class="pg-plan-head"><div><span class="pg-kicker">DISTRIBUIÇÃO VARIÁVEL</span><h5>Plano de rodadas</h5></div><span class="pg-live"><i></i> GERADO</span></div>
         <div class="pg-stats" id="pgStats"></div>
-        <div class="pg-sequence-title">SEQUÊNCIA SUGERIDA · 10 RODADAS</div>
+        <div class="pg-sequence-title">SEQUÊNCIA · 10 RODADAS</div>
         <div class="pg-sequence" id="pgSequence"></div>
       </section>
       ` : ""}
@@ -576,18 +576,27 @@ function atualizarContagemCooldown(nome) {
   if (atualizar()) cooldownInterval = window.setInterval(atualizar, 1000);
 }
 
-function limparTextoResultado(texto) {
-  const avisos = /(?:não\s+(?:é|são|representa|representam)\s+(?:uma?\s+)?(?:previs[aã]o|garantia|probabilidade)|não\s+garante\s+(?:ganhos?|resultados?)|probabilidade\s+de\s+ganho|jogue\s+com\s+responsabilidade|apenas\s+para\s+fins\s+recreativos)/iu;
-  return String(texto || "")
-    .split(/(?<=[.!?])\s+|\n+/u)
-    .filter(trecho => !avisos.test(trecho))
-    .join(" ")
-    .replace(/\s{2,}/g, " ")
-    .trim();
+function limparTextoResultado(texto, nome = "") {
+  let conteudo = String(texto || "").replace(/\r/g, "");
+  if (nome !== "Aviator") {
+    // Remove blocos de orientação, avisos e comentários sobre aleatoriedade/feedback.
+    conteudo = conteudo.split(/\n\s*\n/u).filter(bloco => {
+      const b = bloco.toLocaleLowerCase("pt-BR");
+      return !/(orienta[cç][aã]o|jogue apenas|dinheiro que|fonte de renda|entretenimento|aleatoriedade|feedbacks? recentes?|dos tr[eê]s feedbacks|n[aã]o representa|probabilidade de ganho|n[aã]o [eé] previs[aã]o|n[aã]o garante|plano visual|distribui[cç][aã]o turbo|trate o jogo)/iu.test(b);
+    }).join("\n\n");
+    conteudo = conteudo.split(/(?<=[.!?])\s+|\n+/u).filter(trecho =>
+      !/(orienta[cç][aã]o|jogue apenas|dinheiro que|fonte de renda|entretenimento|aleatoriedade|feedbacks? recentes?|dos tr[eê]s feedbacks|n[aã]o representa|probabilidade de ganho|n[aã]o [eé] previs[aã]o|n[aã]o garante|plano visual|trate o jogo)/iu.test(trecho)
+    ).join(" ");
+  }
+  return conteudo.replace(/\s{2,}/g, " ").trim();
 }
 
 function gerarPlanoPG() {
-  const turbo = 2 + Math.floor(Math.random() * 7); // 2 a 8, varia a cada geração
+  const chavePlano = `jn01vip:ultimo-plano:${usuarioAtual?.uid || "visitante"}`;
+  let anterior = null;
+  try { anterior = JSON.parse(localStorage.getItem(chavePlano) || "null"); } catch {}
+  const opcoes = [2, 3, 4, 5, 6, 7, 8].filter(n => n !== anterior?.turbo);
+  const turbo = opcoes[Math.floor(Math.random() * opcoes.length)];
   const normal = 10 - turbo;
   const sequencia = Array(turbo).fill("TURBO").concat(Array(normal).fill("NORMAL"));
   for (let i = sequencia.length - 1; i > 0; i--) {
@@ -597,10 +606,13 @@ function gerarPlanoPG() {
   const stats = $("pgStats");
   const sequence = $("pgSequence");
   const plan = $("pgPlan");
+  try { localStorage.setItem(chavePlano, JSON.stringify({ turbo })); } catch {}
   if (!stats || !sequence || !plan) return { turbo, normal };
+  // Remove qualquer aviso/rodapé legado que tenha ficado dentro do cartão visual.
+  plan.querySelectorAll("p, .pg-disclaimer, .pg-note, .pg-footnote").forEach(el => el.remove());
   stats.innerHTML = `
-    <div class="pg-stat turbo-stat"><span>TURBO</span><strong>${turbo}</strong><small>${turbo * 10}% da distribuição</small><div class="pg-meter"><i style="width:${turbo * 10}%"></i></div></div>
-    <div class="pg-stat normal-stat"><span>NORMAL</span><strong>${normal}</strong><small>${normal * 10}% da distribuição</small><div class="pg-meter"><i style="width:${normal * 10}%"></i></div></div>
+    <div class="pg-stat turbo-stat"><span>TURBO</span><strong>${turbo}</strong><small>${turbo * 10}%</small><div class="pg-meter"><i style="width:${turbo * 10}%"></i></div></div>
+    <div class="pg-stat normal-stat"><span>NORMAL</span><strong>${normal}</strong><small>${normal * 10}%</small><div class="pg-meter"><i style="width:${normal * 10}%"></i></div></div>
   `;
   sequence.innerHTML = sequencia.map((tipo, i) => `<span class="pg-chip ${tipo.toLowerCase()}" style="--i:${i}"><small>${String(i + 1).padStart(2,"0")}</small>${tipo}</span>`).join("");
   plan.hidden = false;
@@ -673,9 +685,9 @@ async function processarModulo(nome) {
     if (nome === "Aviator") {
       $("aviatorMultiplier").textContent = resultado.multiplicador;
       $("aviatorTarget").hidden = false;
-      $("aiAnalysis").textContent = limparTextoResultado(resultado.analise);
+      $("aiAnalysis").textContent = limparTextoResultado(resultado.analise, nome);
     } else {
-      $("aiAnalysis").textContent = limparTextoResultado(resultado.analise);
+      $("aiAnalysis").textContent = limparTextoResultado(resultado.analise, nome);
       const plano = gerarPlanoPG();
       analiseAtual.distribuicao = plano;
     }

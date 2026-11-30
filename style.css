@@ -111,3 +111,9 @@ body:after{inset:-55%;opacity:.8;filter:blur(1px);animation:premiumOrbit 34s lin
 /* Estado do contador e feedback sem escurecer os controles */
 #btnProcessar:disabled{opacity:.96!important;filter:saturate(.9)!important;color:#f7e7b0!important;border-color:rgba(242,207,112,.48)!important;box-shadow:0 8px 24px rgba(226,189,87,.12)!important;cursor:wait!important}
 .feedback-buttons button:disabled{opacity:.86!important;filter:none!important;cursor:default!important}
+
+/* Limpeza do resultado PG: mantém somente cards e sequência, sem rodapés explicativos. */
+#pgPlan p,
+#pgPlan .pg-disclaimer,
+#pgPlan .pg-note,
+#pgPlan .pg-footnote { display: none !important; }
