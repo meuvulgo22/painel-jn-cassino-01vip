@@ -28,8 +28,10 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 
+// CONFIGURAÇÃO FIREBASE
+
 const firebaseConfig = {
-  apiKey: "AIzaSyA8vhxyWyPosdtOa-diXmrl-5DDnkLb82Q",
+  apiKey: "AIzaSyA8vhxyWyPosdtOa-diXmrl5DDnkLb82Q",
   authDomain: "painel-anac-gb.firebaseapp.com",
   projectId: "painel-anac-gb",
   storageBucket: "painel-anac-gb.firebasestorage.app",
@@ -41,6 +43,9 @@ const firebaseConfig = {
 const ADMIN_EMAIL = "gbx100k@gmail.com";
 const VIP_DIAS = 30;
 const VIP_MS = VIP_DIAS * 24 * 60 * 60 * 1000;
+
+// Tempo mínimo entre análises: 60 segundos.
+const GENERATION_COOLDOWN_MS = 60 * 1000;
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
@@ -67,7 +72,7 @@ let cooldownInterval = null;
 let perfilAtual = null;
 
 
-// REGISTRO DO SERVICE WORKER
+// SERVICE WORKER
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
@@ -108,7 +113,6 @@ async function garantirPerfil(user) {
     try {
       await setDoc(referencia, novoPerfil);
     } catch (erroCriacao) {
-      // Evita falha caso outra chamada tenha criado o perfil ao mesmo tempo.
       resultado = await getDoc(referencia);
 
       if (!resultado.exists()) {
@@ -126,7 +130,6 @@ async function garantirPerfil(user) {
   const dados = resultado.data();
   const emailAtual = user.email || "";
 
-  // Corrige o e-mail ausente ou desatualizado no perfil existente.
   if ((dados.email || "") !== emailAtual) {
     await updateDoc(referencia, {
       email: emailAtual
@@ -161,7 +164,10 @@ function vipEstaAtivo(perfil) {
 
   const vencimento = converterData(perfil.vipExpiraEm);
 
-  return Boolean(vencimento && vencimento.getTime() > Date.now());
+  return Boolean(
+    vencimento &&
+    vencimento.getTime() > Date.now()
+  );
 }
 
 function formatarData(valor) {
@@ -213,6 +219,48 @@ function prepararAreaConta() {
   }
 }
 
+
+// CONTROLE VISUAL DO VIP
+
+function atualizarVisibilidadeVIP(perfil) {
+  const ativo = vipEstaAtivo(perfil);
+  const admin = usuarioEhAdmin();
+
+  const apresentacao = $("vipSection");
+  const areaVip = $("vipActiveSection");
+  const expiracao = $("vipExpirationInfo");
+
+  // Administrador não precisa visualizar a propaganda de assinatura.
+  if (admin) {
+    if (apresentacao) apresentacao.hidden = true;
+    if (areaVip) areaVip.hidden = true;
+    return;
+  }
+
+  // FREE ou VIP vencido: apresenta a oferta.
+  // VIP ativo: mostra diretamente a área exclusiva.
+  if (apresentacao) {
+    apresentacao.hidden = ativo;
+  }
+
+  if (areaVip) {
+    areaVip.hidden = !ativo;
+  }
+
+  if (ativo && expiracao) {
+    const dias = diasRestantes(perfil.vipExpiraEm);
+
+    expiracao.textContent =
+      `Sua assinatura vence em ${formatarData(perfil.vipExpiraEm)}. Dias restantes: ${dias}.`;
+  }
+
+  const identificacao = document.querySelector(".topbar h1 span");
+
+  if (identificacao) {
+    identificacao.textContent = ativo ? "VIP" : "FREE";
+  }
+}
+
 function atualizarAreaConta(perfil) {
   prepararAreaConta();
 
@@ -220,6 +268,8 @@ function atualizarAreaConta(perfil) {
   const badge = $("nexoraAccountBadge");
   const titulo = $("nexoraAccountTitle");
   const descricao = $("nexoraAccountDescription");
+
+  atualizarVisibilidadeVIP(perfil);
 
   if (!badge || !titulo || !descricao) return;
 
@@ -318,6 +368,7 @@ function mostrarStatusAdmin(mensagem) {
 function criarCardCliente(cliente) {
   const ativo = vipEstaAtivo(cliente);
   const vencimento = converterData(cliente.vipExpiraEm);
+
   const expirado = Boolean(
     cliente.vipAtivo &&
     vencimento &&
@@ -345,7 +396,8 @@ function criarCardCliente(cliente) {
       : "FREE";
 
   const data = document.createElement("p");
-  data.textContent = `Cadastro: ${formatarData(cliente.criadoEm)} | Vencimento: ${formatarData(cliente.vipExpiraEm)}`;
+  data.textContent =
+    `Cadastro: ${formatarData(cliente.criadoEm)} | Vencimento: ${formatarData(cliente.vipExpiraEm)}`;
 
   informacoes.append(email, uid, estado, data);
 
@@ -433,6 +485,9 @@ async function carregarClientesAdmin() {
   }
 }
 
+
+// ATIVAR VIP
+
 async function ativarVipAdmin(cliente) {
   if (!usuarioEhAdmin()) {
     alert("Acesso não autorizado.");
@@ -451,8 +506,6 @@ async function ativarVipAdmin(cliente) {
     const dados = atual.data();
     const vencimentoAtual = converterData(dados.vipExpiraEm);
 
-    // A renovação antecipada acrescenta 30 dias ao vencimento atual.
-    // Se já venceu, começa a contar a partir de agora.
     const inicio = Math.max(
       Date.now(),
       vencimentoAtual?.getTime() || 0
@@ -468,7 +521,9 @@ async function ativarVipAdmin(cliente) {
     });
 
     alert(
-      `VIP ativado/renovado para ${dados.email || cliente.uid}.\nVencimento: ${formatarData(novoVencimento)}`
+      "NEXORA VIP ativado com sucesso!\n\n" +
+      `Cliente: ${dados.email || cliente.uid}\n` +
+      `Vencimento: ${formatarData(novoVencimento)}`
     );
 
     await carregarClientesAdmin();
@@ -487,11 +542,15 @@ async function ativarVipAdmin(cliente) {
     console.error("Erro ao ativar VIP:", error);
 
     alert(
-      "Não foi possível ativar o VIP.\nConfira as regras do Firestore.\n\n" +
+      "Não foi possível ativar o VIP.\n" +
+      "Confira as regras do Firestore.\n\n" +
       (error.message || "")
     );
   }
 }
+
+
+// DESATIVAR VIP
 
 async function desativarVipAdmin(cliente) {
   if (!usuarioEhAdmin()) {
@@ -534,6 +593,9 @@ async function desativarVipAdmin(cliente) {
   }
 }
 
+
+// ATUALIZAÇÃO DA CONTA
+
 async function atualizarPainelConta(user) {
   prepararAreaConta();
   prepararPainelAdmin();
@@ -544,6 +606,7 @@ async function atualizarPainelConta(user) {
 
   try {
     perfilAtual = await garantirPerfil(user);
+
     atualizarAreaConta(perfilAtual);
 
     if (admin) {
@@ -566,7 +629,7 @@ async function atualizarPainelConta(user) {
 }
 
 
-// LOGIN
+// LOGIN E CADASTRO
 
 $("linkCadastro").addEventListener("click", event => {
   event.preventDefault();
@@ -717,7 +780,9 @@ const PRINT_DB_NAME = "jn01vip-local-media";
 function abrirBancoPrint() {
   return new Promise((resolve, reject) => {
     if (!("indexedDB" in window)) {
-      return reject(new Error("Armazenamento local indisponível neste navegador."));
+      return reject(
+        new Error("Armazenamento local indisponível neste navegador.")
+      );
     }
 
     const request = indexedDB.open(PRINT_DB_NAME, 1);
@@ -733,7 +798,8 @@ function abrirBancoPrint() {
     request.onsuccess = () => resolve(request.result);
 
     request.onerror = () => reject(
-      request.error || new Error("Não foi possível abrir o armazenamento local.")
+      request.error ||
+      new Error("Não foi possível abrir o armazenamento local.")
     );
   });
 }
@@ -754,7 +820,8 @@ async function guardarPrintLocal(file) {
     tx.oncomplete = resolve;
 
     tx.onerror = () => reject(
-      tx.error || new Error("Falha ao guardar o print neste aparelho.")
+      tx.error ||
+      new Error("Falha ao guardar o print neste aparelho.")
     );
   });
 
@@ -891,7 +958,11 @@ function abrirModulo(nome) {
         <small>JPG · PNG · WEBP</small>
       </label>
 
-      <input id="aviatorHistoryImage" type="file" accept="image/png,image/jpeg,image/webp">
+      <input
+        id="aviatorHistoryImage"
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+      >
 
       <figure class="stored-image-frame">
         <img id="aviatorImagePreview" alt="Prévia do print armazenado" hidden>
@@ -901,8 +972,12 @@ function abrirModulo(nome) {
       </figure>
 
       <div class="history-file-actions">
-        <button class="run-button" id="btnLerHistorico" type="button">LER PRINT</button>
-        <button class="clear-image-button" id="btnRemoverPrint" type="button">REMOVER</button>
+        <button class="run-button" id="btnLerHistorico" type="button">
+          LER PRINT
+        </button>
+        <button class="clear-image-button" id="btnRemoverPrint" type="button">
+          REMOVER
+        </button>
       </div>
 
       <div id="aviatorHistoryResults" hidden></div>
@@ -1006,7 +1081,8 @@ function abrirModulo(nome) {
           "Print armazenado neste aparelho. Confira a imagem e toque em LER PRINT.";
       } catch (error) {
         $("aviatorHistoryStatus").textContent =
-          "Prévia carregada, mas não foi possível guardar permanentemente: " + error.message;
+          "Prévia carregada, mas não foi possível guardar permanentemente: " +
+          error.message;
       }
     });
 
@@ -1036,6 +1112,7 @@ function abrirModulo(nome) {
 
         $("aviatorHistoryStatus").textContent =
           "Print removido do armazenamento deste aparelho.";
+
       } catch (error) {
         $("aviatorHistoryStatus").textContent =
           "Não foi possível remover o print: " + error.message;
@@ -1055,7 +1132,7 @@ function abrirModulo(nome) {
 }
 
 
-// HISTÓRICO DO JOGO SELECIONADO
+// HISTÓRICO DE FEEDBACK
 
 async function carregarFeedback(nome) {
   if (!usuarioAtual) {
@@ -1300,12 +1377,14 @@ async function lerHistoricoPorImagem(file, automatico = false) {
     if (automatico) {
       await processarModulo("Aviator");
     }
+
   } catch (error) {
     console.error("Erro ao ler print do Aviator:", error);
 
     if (status) {
       status.textContent = error.message || "Falha ao ler o print.";
     }
+
   } finally {
     if (button) {
       button.disabled = false;
@@ -2125,10 +2204,7 @@ if (!document.getElementById("nexoraCombinationStyles")) {
     }
 
     @media(max-width:360px) {
-      .feedback-buttons {
-        grid-template-columns:1fr;
-      }
-
+      .feedback-buttons,
       .nexora-client-buttons {
         grid-template-columns:1fr;
       }
