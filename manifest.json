@@ -1,1 +1,12 @@
-{"name":"JN 01 VIP","short_name":"JN 01 VIP","start_url":"/","scope":"/","display":"standalone","background_color":"#070a08","theme_color":"#080b09","description":"Painel JN 01 VIP","icons":[{"src":"/icons/icon-192.png","sizes":"192x192","type":"image/png","purpose":"any"},{"src":"/icons/icon-512.png","sizes":"512x512","type":"image/png","purpose":"any"}]}
+{
+  "name": "JN 01 VIP",
+  "short_name": "JN 01 VIP",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#080b09",
+  "theme_color": "#080b09",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
