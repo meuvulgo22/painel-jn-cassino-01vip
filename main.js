@@ -18,7 +18,13 @@ import {
   getDocs,
   query,
   where,
-  limit
+  limit,
+  doc,
+  getDoc,
+  setDoc,
+  updateDoc,
+  Timestamp,
+  serverTimestamp
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 
@@ -32,6 +38,9 @@ const firebaseConfig = {
   measurementId: "G-1L4ESKJB2B"
 };
 
+const ADMIN_EMAIL = "gbx100k@gmail.com";
+const VIP_DIAS = 30;
+const VIP_MS = VIP_DIAS * 24 * 60 * 60 * 1000;
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
@@ -55,8 +64,8 @@ let historicoRealAviator = [];
 let imagemHistoricoAviator = null;
 let urlPreviewAviator = null;
 let cooldownInterval = null;
+let perfilAtual = null;
 
-const GENERATION_COOLDOWN_MS = 60 * 1000;
 
 // REGISTRO DO SERVICE WORKER
 
@@ -68,6 +77,7 @@ if ("serviceWorker" in navigator) {
   });
 }
 
+
 // NAVEGAÇÃO
 
 function showScreen(screen) {
@@ -75,6 +85,465 @@ function showScreen(screen) {
   cadastroScreen.hidden = screen !== "cadastro";
   painel.hidden = screen !== "painel";
 }
+
+
+// PERFIL E ASSINATURA VIP
+
+function usuarioEhAdmin(user = usuarioAtual) {
+  return String(user?.email || "").toLowerCase() === ADMIN_EMAIL;
+}
+
+async function garantirPerfil(user) {
+  if (!user) return null;
+
+  const referencia = doc(db, "usuarios", user.uid);
+  const resultado = await getDoc(referencia);
+
+  if (!resultado.exists()) {
+    const novoPerfil = {
+      email: user.email || "",
+      criadoEm: serverTimestamp()
+    };
+
+    await setDoc(referencia, novoPerfil);
+
+    return {
+      email: user.email || "",
+      vipAtivo: false,
+      vipExpiraEm: null
+    };
+  }
+
+  return resultado.data();
+}
+
+function converterData(valor) {
+  if (!valor) return null;
+
+  if (typeof valor.toDate === "function") {
+    return valor.toDate();
+  }
+
+  if (typeof valor === "number") {
+    return new Date(valor);
+  }
+
+  if (valor instanceof Date) {
+    return valor;
+  }
+
+  return null;
+}
+
+function vipEstaAtivo(perfil) {
+  if (!perfil?.vipAtivo) return false;
+
+  const vencimento = converterData(perfil.vipExpiraEm);
+
+  return Boolean(vencimento && vencimento.getTime() > Date.now());
+}
+
+function formatarData(valor) {
+  const data = converterData(valor);
+
+  if (!data || Number.isNaN(data.getTime())) {
+    return "Não definido";
+  }
+
+  return data.toLocaleDateString("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric"
+  });
+}
+
+function diasRestantes(valor) {
+  const data = converterData(valor);
+
+  if (!data) return 0;
+
+  return Math.max(
+    0,
+    Math.ceil((data.getTime() - Date.now()) / (24 * 60 * 60 * 1000))
+  );
+}
+
+function prepararAreaConta() {
+  if (!$("nexoraAccountStatus")) {
+    const area = document.createElement("section");
+
+    area.id = "nexoraAccountStatus";
+    area.innerHTML = `
+      <div class="nexora-account-top">
+        <span class="nexora-account-label">SUA ASSINATURA</span>
+        <span id="nexoraAccountBadge">FREE</span>
+      </div>
+      <strong id="nexoraAccountTitle">NEXORA FREE</strong>
+      <p id="nexoraAccountDescription">
+        Você está utilizando o acesso gratuito.
+      </p>
+    `;
+
+    if (workspace?.parentElement) {
+      workspace.parentElement.insertBefore(area, workspace);
+    } else {
+      painel.appendChild(area);
+    }
+  }
+}
+
+function atualizarAreaConta(perfil) {
+  prepararAreaConta();
+
+  const ativo = vipEstaAtivo(perfil);
+  const badge = $("nexoraAccountBadge");
+  const titulo = $("nexoraAccountTitle");
+  const descricao = $("nexoraAccountDescription");
+
+  if (!badge || !titulo || !descricao) return;
+
+  if (usuarioEhAdmin()) {
+    badge.textContent = "ADMIN";
+    titulo.textContent = "NEXORA ADMINISTRADOR";
+    descricao.textContent = "Conta administrativa autorizada.";
+    return;
+  }
+
+  if (ativo) {
+    const dias = diasRestantes(perfil.vipExpiraEm);
+
+    badge.textContent = "VIP ATIVO";
+    titulo.textContent = "NEXORA VIP";
+    descricao.textContent =
+      `Sua assinatura vence em ${formatarData(perfil.vipExpiraEm)}. Dias restantes: ${dias}.`;
+  } else {
+    badge.textContent = "FREE";
+    titulo.textContent = "NEXORA FREE";
+
+    if (perfil?.vipAtivo) {
+      descricao.textContent =
+        "Sua assinatura VIP expirou. Entre em contato para renovar.";
+    } else {
+      descricao.textContent =
+        "Você está utilizando o acesso gratuito. Conheça o NEXORA VIP.";
+    }
+  }
+}
+
+
+// PAINEL ADMINISTRATIVO
+
+function prepararPainelAdmin() {
+  if ($("adminPanel")) return;
+
+  const section = document.createElement("section");
+
+  section.id = "adminPanel";
+  section.hidden = true;
+
+  section.innerHTML = `
+    <div class="nexora-admin-heading">
+      <div>
+        <span class="nexora-admin-kicker">ÁREA RESTRITA</span>
+        <h2>PAINEL ADMINISTRATIVO</h2>
+        <p>Gerenciamento de clientes e assinaturas NEXORA VIP.</p>
+      </div>
+      <span class="nexora-admin-badge">ADMIN</span>
+    </div>
+
+    <div class="nexora-admin-stats">
+      <div>
+        <small>CLIENTES</small>
+        <strong id="adminTotalClientes">0</strong>
+      </div>
+      <div>
+        <small>VIP ATIVOS</small>
+        <strong id="adminTotalVip">0</strong>
+      </div>
+      <div>
+        <small>VIP EXPIRADOS</small>
+        <strong id="adminTotalExpirados">0</strong>
+      </div>
+    </div>
+
+    <div class="nexora-admin-actions">
+      <button id="adminAtualizar" type="button">ATUALIZAR CLIENTES</button>
+    </div>
+
+    <p id="adminStatus" role="status">
+      Carregando painel administrativo...
+    </p>
+
+    <div id="adminClientes"></div>
+  `;
+
+  if (workspace?.parentElement) {
+    workspace.parentElement.insertBefore(section, workspace);
+  } else {
+    painel.appendChild(section);
+  }
+
+  $("adminAtualizar").addEventListener("click", carregarClientesAdmin);
+}
+
+function mostrarStatusAdmin(mensagem) {
+  const elemento = $("adminStatus");
+
+  if (elemento) {
+    elemento.textContent = mensagem;
+  }
+}
+
+function criarCardCliente(cliente) {
+  const ativo = vipEstaAtivo(cliente);
+  const vencimento = converterData(cliente.vipExpiraEm);
+  const expirado = Boolean(
+    cliente.vipAtivo &&
+    vencimento &&
+    vencimento.getTime() <= Date.now()
+  );
+
+  const card = document.createElement("article");
+  card.className = "nexora-client-card";
+
+  const informacoes = document.createElement("div");
+  informacoes.className = "nexora-client-info";
+
+  const email = document.createElement("strong");
+  email.textContent = cliente.email || "E-mail não disponível";
+
+  const uid = document.createElement("small");
+  uid.textContent = `UID: ${cliente.uid}`;
+
+  const estado = document.createElement("span");
+  estado.className = "nexora-client-status";
+  estado.textContent = ativo
+    ? "VIP ATIVO"
+    : expirado
+      ? "VIP EXPIRADO"
+      : "FREE";
+
+  const data = document.createElement("p");
+  data.textContent = `Cadastro: ${formatarData(cliente.criadoEm)} | Vencimento: ${formatarData(cliente.vipExpiraEm)}`;
+
+  informacoes.append(email, uid, estado, data);
+
+  const botoes = document.createElement("div");
+  botoes.className = "nexora-client-buttons";
+
+  const ativar = document.createElement("button");
+  ativar.type = "button";
+  ativar.textContent = ativo ? "RENOVAR +30 DIAS" : "ATIVAR VIP 30 DIAS";
+  ativar.addEventListener("click", () => ativarVipAdmin(cliente));
+
+  const desativar = document.createElement("button");
+  desativar.type = "button";
+  desativar.textContent = "DESATIVAR VIP";
+  desativar.disabled = !cliente.vipAtivo;
+  desativar.addEventListener("click", () => desativarVipAdmin(cliente));
+
+  botoes.append(ativar, desativar);
+  card.append(informacoes, botoes);
+
+  return card;
+}
+
+async function carregarClientesAdmin() {
+  if (!usuarioEhAdmin()) {
+    mostrarStatusAdmin("Acesso não autorizado.");
+    return;
+  }
+
+  const lista = $("adminClientes");
+
+  if (!lista) return;
+
+  mostrarStatusAdmin("Consultando clientes...");
+  lista.replaceChildren();
+
+  try {
+    const resultado = await getDocs(collection(db, "usuarios"));
+
+    const clientes = resultado.docs.map(item => ({
+      uid: item.id,
+      ...item.data()
+    }));
+
+    clientes.sort((a, b) => {
+      const dataA = converterData(a.criadoEm)?.getTime() || 0;
+      const dataB = converterData(b.criadoEm)?.getTime() || 0;
+
+      return dataB - dataA;
+    });
+
+    const ativos = clientes.filter(vipEstaAtivo).length;
+
+    const expirados = clientes.filter(cliente => {
+      const vencimento = converterData(cliente.vipExpiraEm);
+
+      return Boolean(
+        cliente.vipAtivo &&
+        vencimento &&
+        vencimento.getTime() <= Date.now()
+      );
+    }).length;
+
+    $("adminTotalClientes").textContent = clientes.length;
+    $("adminTotalVip").textContent = ativos;
+    $("adminTotalExpirados").textContent = expirados;
+
+    if (!clientes.length) {
+      mostrarStatusAdmin("Nenhum cliente cadastrado ainda.");
+      return;
+    }
+
+    clientes.forEach(cliente => {
+      lista.appendChild(criarCardCliente(cliente));
+    });
+
+    mostrarStatusAdmin(`${clientes.length} cliente(s) encontrado(s).`);
+
+  } catch (error) {
+    console.error("Erro ao carregar clientes:", error);
+
+    mostrarStatusAdmin(
+      "Não foi possível consultar os clientes. Confira as regras do Firestore."
+    );
+  }
+}
+
+async function ativarVipAdmin(cliente) {
+  if (!usuarioEhAdmin()) {
+    alert("Acesso não autorizado.");
+    return;
+  }
+
+  const referencia = doc(db, "usuarios", cliente.uid);
+
+  try {
+    const atual = await getDoc(referencia);
+
+    if (!atual.exists()) {
+      throw new Error("Perfil do cliente não encontrado.");
+    }
+
+    const dados = atual.data();
+    const vencimentoAtual = converterData(dados.vipExpiraEm);
+
+    // A renovação antecipada acrescenta 30 dias ao vencimento atual.
+    // Se já venceu, começa a contar a partir de agora.
+    const inicio = Math.max(
+      Date.now(),
+      vencimentoAtual?.getTime() || 0
+    );
+
+    const novoVencimento = Timestamp.fromMillis(inicio + VIP_MS);
+
+    await updateDoc(referencia, {
+      vipAtivo: true,
+      vipExpiraEm: novoVencimento,
+      vipAtualizadoEm: serverTimestamp(),
+      vipAtualizadoPor: usuarioAtual.email
+    });
+
+    alert(
+      `VIP ativado/renovado para ${dados.email || cliente.uid}.\nVencimento: ${formatarData(novoVencimento)}`
+    );
+
+    await carregarClientesAdmin();
+
+    if (usuarioAtual.uid === cliente.uid) {
+      perfilAtual = {
+        ...dados,
+        vipAtivo: true,
+        vipExpiraEm: novoVencimento
+      };
+
+      atualizarAreaConta(perfilAtual);
+    }
+
+  } catch (error) {
+    console.error("Erro ao ativar VIP:", error);
+
+    alert(
+      "Não foi possível ativar o VIP.\nConfira as regras do Firestore.\n\n" +
+      (error.message || "")
+    );
+  }
+}
+
+async function desativarVipAdmin(cliente) {
+  if (!usuarioEhAdmin()) {
+    alert("Acesso não autorizado.");
+    return;
+  }
+
+  const confirmar = window.confirm(
+    `Deseja realmente desativar o VIP de ${cliente.email || cliente.uid}?`
+  );
+
+  if (!confirmar) return;
+
+  try {
+    await updateDoc(doc(db, "usuarios", cliente.uid), {
+      vipAtivo: false,
+      vipAtualizadoEm: serverTimestamp(),
+      vipAtualizadoPor: usuarioAtual.email
+    });
+
+    alert("Assinatura VIP desativada.");
+
+    await carregarClientesAdmin();
+
+    if (usuarioAtual.uid === cliente.uid) {
+      perfilAtual = {
+        ...perfilAtual,
+        vipAtivo: false
+      };
+
+      atualizarAreaConta(perfilAtual);
+    }
+
+  } catch (error) {
+    console.error("Erro ao desativar VIP:", error);
+
+    alert(
+      "Não foi possível desativar o VIP. Confira as regras do Firestore."
+    );
+  }
+}
+
+async function atualizarPainelConta(user) {
+  prepararAreaConta();
+  prepararPainelAdmin();
+
+  const admin = usuarioEhAdmin(user);
+
+  $("adminPanel").hidden = !admin;
+
+  try {
+    perfilAtual = await garantirPerfil(user);
+    atualizarAreaConta(perfilAtual);
+
+    if (admin) {
+      await carregarClientesAdmin();
+    }
+  } catch (error) {
+    console.error("Erro ao carregar perfil:", error);
+
+    if ($("nexoraAccountDescription")) {
+      $("nexoraAccountDescription").textContent =
+        "Não foi possível carregar os dados da assinatura. Confira o Firestore.";
+    }
+
+    if (admin) {
+      mostrarStatusAdmin(
+        "Falha ao acessar os clientes. Verifique as regras do Firestore."
+      );
+    }
+  }
+}
+
 
 // LOGIN
 
@@ -141,7 +610,14 @@ $("formCadastro").addEventListener("submit", async event => {
   }
 
   try {
-    await createUserWithEmailAndPassword(auth, email, senha);
+    const credencial = await createUserWithEmailAndPassword(
+      auth,
+      email,
+      senha
+    );
+
+    await garantirPerfil(credencial.user);
+
     showScreen("painel");
   } catch (error) {
     console.error("ERRO REAL NO CADASTRO:", error);
@@ -157,12 +633,30 @@ $("btnSair").addEventListener("click", async () => {
   }
 });
 
-onAuthStateChanged(auth, user => {
+onAuthStateChanged(auth, async user => {
   usuarioAtual = user;
   processamentoAtual++;
   analiseAtual = null;
+  perfilAtual = null;
+
+  if (cooldownInterval) {
+    window.clearInterval(cooldownInterval);
+    cooldownInterval = null;
+  }
+
   showScreen(user ? "painel" : "login");
+
+  if (user) {
+    await atualizarPainelConta(user);
+  } else {
+    const adminPanel = $("adminPanel");
+
+    if (adminPanel) {
+      adminPanel.hidden = true;
+    }
+  }
 });
+
 
 // TRADUÇÃO DOS ERROS DO FIREBASE
 
@@ -194,9 +688,9 @@ function traduzirErro(error) {
     `Erro no login (${error?.code || "desconhecido"}). ${error?.message || "Verifique o Firebase."}`;
 }
 
+
 // PRINT DO AVIATOR: ARMAZENAMENTO LOCAL
 
-// Mantido o nome antigo para preservar os prints já salvos.
 const PRINT_DB_NAME = "jn01vip-local-media";
 
 function abrirBancoPrint() {
@@ -323,6 +817,7 @@ async function restaurarPrintAviator() {
     console.warn("Não foi possível restaurar o print salvo:", error);
   }
 }
+
 
 // MÓDULOS
 
@@ -538,6 +1033,7 @@ function abrirModulo(nome) {
   });
 }
 
+
 // HISTÓRICO DO JOGO SELECIONADO
 
 async function carregarFeedback(nome) {
@@ -569,6 +1065,7 @@ async function carregarFeedback(nome) {
       multiplier: item.multiplier || null
     }));
 }
+
 
 // CONSULTA À IA
 
@@ -631,6 +1128,7 @@ async function consultarIA(nome, feedback, historicoReal = []) {
     analise: dados.analise
   };
 }
+
 
 // LEITURA DO PRINT DO AVIATOR
 
@@ -795,9 +1293,9 @@ async function lerHistoricoPorImagem(file, automatico = false) {
   }
 }
 
+
 // PLANO VISUAL DOS JOGOS PG
 
-// Mantidas as chaves antigas para preservar os dados locais.
 function chaveCooldown(nome) {
   return `jn01vip:cooldown:${usuarioAtual?.uid || "visitante"}`;
 }
@@ -951,6 +1449,7 @@ function gerarPlanoPG() {
   return { turbo, normal, sequencia };
 }
 
+
 // PROCESSAR MÓDULO
 
 async function processarModulo(nome) {
@@ -1101,6 +1600,7 @@ async function processarModulo(nome) {
   }
 }
 
+
 // SALVAR FEEDBACK
 
 async function registrarFeedback(nome, resultado) {
@@ -1164,6 +1664,7 @@ async function registrarFeedback(nome, resultado) {
   }
 }
 
+
 // CLIQUES DOS MÓDULOS
 
 document.querySelectorAll("[data-game]").forEach(button => {
@@ -1172,6 +1673,7 @@ document.querySelectorAll("[data-game]").forEach(button => {
   });
 });
 
+
 // ESTILOS NEXORA — PRETO E DOURADO
 
 if (!document.getElementById("nexoraCombinationStyles")) {
@@ -1179,6 +1681,215 @@ if (!document.getElementById("nexoraCombinationStyles")) {
   style.id = "nexoraCombinationStyles";
 
   style.textContent = `
+    #nexoraAccountStatus {
+      margin:16px 0;
+      padding:16px;
+      border:1px solid rgba(212,175,55,.35);
+      border-radius:14px;
+      background:linear-gradient(145deg,#17140d,#080808);
+      color:#eee8d8;
+      box-shadow:0 10px 28px rgba(0,0,0,.25);
+    }
+
+    .nexora-account-top {
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      gap:10px;
+      margin-bottom:10px;
+    }
+
+    .nexora-account-label,
+    .nexora-admin-kicker {
+      color:#b8ad91;
+      font-size:9px;
+      letter-spacing:2px;
+      font-weight:800;
+    }
+
+    #nexoraAccountBadge {
+      padding:6px 10px;
+      border:1px solid rgba(212,175,55,.45);
+      border-radius:30px;
+      background:rgba(212,175,55,.1);
+      color:#e8c75d;
+      font-size:9px;
+      font-weight:900;
+      letter-spacing:1px;
+    }
+
+    #nexoraAccountTitle {
+      display:block;
+      color:#e8c75d;
+      font-size:17px;
+      font-weight:900;
+      letter-spacing:.7px;
+    }
+
+    #nexoraAccountDescription {
+      margin:7px 0 0;
+      color:#b8b09c;
+      font-size:11px;
+      line-height:1.6;
+    }
+
+    #adminPanel {
+      margin:18px 0;
+      padding:16px;
+      border:1px solid rgba(212,175,55,.42);
+      border-radius:15px;
+      background:
+        radial-gradient(ellipse at top right,rgba(212,175,55,.09),transparent 60%),
+        linear-gradient(145deg,#17140d,#080808);
+      color:#eee8d8;
+      box-shadow:0 12px 35px rgba(0,0,0,.3);
+    }
+
+    #adminPanel[hidden] {
+      display:none!important;
+    }
+
+    .nexora-admin-heading {
+      display:flex;
+      justify-content:space-between;
+      align-items:flex-start;
+      gap:12px;
+    }
+
+    .nexora-admin-heading h2 {
+      margin:7px 0;
+      color:#e8c75d;
+      font-size:17px;
+    }
+
+    .nexora-admin-heading p {
+      color:#b8b09c;
+      font-size:11px;
+      line-height:1.5;
+    }
+
+    .nexora-admin-badge {
+      padding:6px 9px;
+      border:1px solid rgba(212,175,55,.5);
+      border-radius:20px;
+      color:#e8c75d;
+      font-size:9px;
+      font-weight:900;
+    }
+
+    .nexora-admin-stats {
+      display:grid;
+      grid-template-columns:repeat(3,minmax(0,1fr));
+      gap:8px;
+      margin:16px 0;
+    }
+
+    .nexora-admin-stats > div {
+      padding:12px 8px;
+      border:1px solid rgba(212,175,55,.2);
+      border-radius:10px;
+      background:rgba(0,0,0,.35);
+      text-align:center;
+    }
+
+    .nexora-admin-stats small {
+      display:block;
+      color:#b8ad91;
+      font-size:8px;
+      letter-spacing:.7px;
+    }
+
+    .nexora-admin-stats strong {
+      display:block;
+      margin-top:7px;
+      color:#e8c75d;
+      font-size:22px;
+    }
+
+    .nexora-admin-actions {
+      margin:12px 0;
+    }
+
+    .nexora-admin-actions button,
+    .nexora-client-buttons button {
+      min-height:39px;
+      padding:9px 12px;
+      border:1px solid rgba(212,175,55,.45);
+      border-radius:8px;
+      background:rgba(212,175,55,.1);
+      color:#e8c75d;
+      font-size:9px;
+      font-weight:900;
+      letter-spacing:.5px;
+      cursor:pointer;
+    }
+
+    #adminStatus {
+      margin:12px 0;
+      color:#b8b09c;
+      font-size:11px;
+      line-height:1.5;
+    }
+
+    .nexora-client-card {
+      margin-top:11px;
+      padding:13px;
+      border:1px solid rgba(212,175,55,.2);
+      border-radius:11px;
+      background:rgba(0,0,0,.4);
+    }
+
+    .nexora-client-info strong {
+      display:block;
+      color:#f1e8d0;
+      font-size:12px;
+      overflow-wrap:anywhere;
+    }
+
+    .nexora-client-info small {
+      display:block;
+      margin-top:5px;
+      color:#817966;
+      font-size:9px;
+      overflow-wrap:anywhere;
+    }
+
+    .nexora-client-status {
+      display:inline-block;
+      margin-top:9px;
+      padding:5px 8px;
+      border:1px solid rgba(212,175,55,.35);
+      border-radius:20px;
+      color:#e8c75d;
+      font-size:8px;
+      font-weight:900;
+    }
+
+    .nexora-client-info p {
+      margin-top:8px;
+      color:#b8b09c;
+      font-size:10px;
+      line-height:1.5;
+    }
+
+    .nexora-client-buttons {
+      display:grid;
+      grid-template-columns:1fr 1fr;
+      gap:8px;
+      margin-top:12px;
+    }
+
+    .nexora-client-buttons button:disabled {
+      opacity:.4;
+      cursor:not-allowed;
+    }
+
+    .nexora-client-buttons button:last-child {
+      border-color:rgba(180,130,90,.35);
+      background:rgba(180,130,90,.08);
+      color:#c7a58a;
+    }
+
     .generated-combination {
       margin-top:18px;
       padding:17px;
@@ -1396,6 +2107,10 @@ if (!document.getElementById("nexoraCombinationStyles")) {
       .feedback-buttons {
         grid-template-columns:1fr;
       }
+
+      .nexora-client-buttons {
+        grid-template-columns:1fr;
+      }
     }
 
     @media(prefers-reduced-motion:reduce) {
@@ -1412,4 +2127,4 @@ if (!document.getElementById("nexoraCombinationStyles")) {
   document.head.appendChild(style);
 }
 
-console.log("NEXORA: módulos e IA carregados.");
+console.log("NEXORA: módulos, IA e painel administrativo carregados.");

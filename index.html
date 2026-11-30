@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
@@ -14,8 +13,6 @@
   <link rel="stylesheet" href="/style.css">
 
   <style>
-    /* NEXORA — IDENTIDADE E CENTRALIZAÇÃO */
-
     .auth-screen {
       min-height: 100vh;
       min-height: 100dvh;
@@ -95,6 +92,179 @@
 
     .auth-error {
       text-align: center;
+    }
+
+    /* ÁREA NEXORA VIP */
+
+    .vip-section {
+      position: relative;
+      margin: 22px 0;
+      padding: 22px 17px;
+      overflow: hidden;
+      border: 1px solid rgba(218,183,83,.42);
+      border-radius: 16px;
+      background:
+        radial-gradient(ellipse at top right, rgba(190,151,45,.16), transparent 55%),
+        linear-gradient(145deg,#17140b,#090909 65%);
+      box-shadow: 0 12px 35px rgba(0,0,0,.3);
+    }
+
+    .vip-section::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 2px;
+      background: linear-gradient(90deg,transparent,#e7c65d,#fff0a8,#e7c65d,transparent);
+    }
+
+    .vip-topline {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 17px;
+    }
+
+    .vip-label {
+      color: #e8ca70;
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 2px;
+    }
+
+    .vip-status {
+      padding: 6px 10px;
+      border: 1px solid rgba(226,190,85,.35);
+      border-radius: 30px;
+      color: #e8ca70;
+      background: rgba(226,190,85,.08);
+      font-size: 9px;
+      font-weight: 800;
+      letter-spacing: 1px;
+    }
+
+    .vip-title {
+      margin: 0;
+      color: #f3d77e;
+      font-size: clamp(27px,7vw,36px);
+      font-weight: 900;
+      letter-spacing: 3px;
+    }
+
+    .vip-description {
+      margin: 9px 0 19px;
+      color: #b9b3a2;
+      font-size: 12px;
+      line-height: 1.7;
+    }
+
+    .vip-benefits {
+      display: grid;
+      gap: 11px;
+      margin: 18px 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .vip-benefits li {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: #e8e4d7;
+      font-size: 12px;
+      line-height: 1.5;
+    }
+
+    .vip-check {
+      display: flex;
+      flex: 0 0 21px;
+      width: 21px;
+      height: 21px;
+      align-items: center;
+      justify-content: center;
+      border-radius: 50%;
+      color: #f0d477;
+      background: rgba(226,190,85,.12);
+      border: 1px solid rgba(226,190,85,.28);
+      font-size: 11px;
+      font-weight: 900;
+    }
+
+    .vip-payment-info {
+      margin-top: 19px;
+      padding: 13px;
+      border: 1px solid rgba(226,190,85,.2);
+      border-radius: 10px;
+      background: rgba(0,0,0,.25);
+    }
+
+    .vip-payment-info strong {
+      display: block;
+      color: #f0d477;
+      font-size: 12px;
+      letter-spacing: 1px;
+    }
+
+    .vip-payment-info p {
+      margin: 6px 0 0;
+      color: #aaa493;
+      font-size: 11px;
+      line-height: 1.6;
+    }
+
+    .vip-note {
+      margin: 13px 0 0;
+      color: #8f8979;
+      font-size: 10px;
+      line-height: 1.6;
+      text-align: center;
+    }
+
+    .vip-lock-icon {
+      margin-bottom: 10px;
+      color: #e8ca70;
+      font-size: 29px;
+    }
+
+    /* BOTÃO DE ATENDIMENTO WHATSAPP */
+
+    .vip-whatsapp-button {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      width: 100%;
+      min-height: 52px;
+      margin-top: 17px;
+      padding: 14px;
+      box-sizing: border-box;
+      border: 1px solid #e8ca70;
+      border-radius: 10px;
+      background: linear-gradient(135deg,#f0d477,#bd9134);
+      color: #171108;
+      font-size: 12px;
+      font-weight: 900;
+      letter-spacing: 1px;
+      text-align: center;
+      text-decoration: none;
+      box-shadow: 0 5px 20px rgba(218,183,83,.17);
+      transition: transform .2s, filter .2s;
+    }
+
+    .vip-whatsapp-button:active {
+      transform: scale(.97);
+    }
+
+    .vip-whatsapp-button:hover {
+      filter: brightness(1.1);
+    }
+
+    .vip-whatsapp-button svg {
+      width: 21px;
+      height: 21px;
+      flex-shrink: 0;
     }
 
     @media(max-width:480px) {
@@ -203,6 +373,68 @@
         SAIR
       </button>
     </header>
+
+    <!-- NEXORA VIP -->
+
+    <section class="vip-section" id="vipSection">
+      <div class="vip-topline">
+        <span class="vip-label">EXPERIÊNCIA EXCLUSIVA</span>
+        <span class="vip-status">NEXORA VIP</span>
+      </div>
+
+      <div class="vip-lock-icon">♛</div>
+
+      <h2 class="vip-title">NEXORA VIP</h2>
+
+      <p class="vip-description">
+        Uma experiência premium, com recursos exclusivos e uma área
+        dedicada aos assinantes VIP.
+      </p>
+
+      <ul class="vip-benefits">
+        <li>
+          <span class="vip-check">✓</span>
+          Área exclusiva para assinantes
+        </li>
+        <li>
+          <span class="vip-check">✓</span>
+          Recursos premium da plataforma
+        </li>
+        <li>
+          <span class="vip-check">✓</span>
+          Plano de assinatura mensal
+        </li>
+        <li>
+          <span class="vip-check">✓</span>
+          Pagamento via PIX
+        </li>
+      </ul>
+
+      <div class="vip-payment-info">
+        <strong>ASSINATURA MENSAL</strong>
+        <p>
+          Entre em contato pelo WhatsApp para conhecer o plano
+          e receber as instruções de pagamento.
+        </p>
+      </div>
+
+      <a
+        class="vip-whatsapp-button"
+        href="https://wa.me/5527988842162?text=Ol%C3%A1%21%20Tenho%20interesse%20no%20NEXORA%20VIP.%20Gostaria%20de%20saber%20o%20valor%20e%20como%20assinar."
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label="Conversar pelo WhatsApp sobre o NEXORA VIP"
+      >
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M20.52 3.48A11.82 11.82 0 0 0 12.08 0C5.53 0 .19 5.34.19 11.89c0 2.1.55 4.15 1.6 5.96L.08 24l6.31-1.65a11.9 11.9 0 0 0 5.69 1.45h.01c6.55 0 11.89-5.34 11.89-11.89a11.82 11.82 0 0 0-3.46-8.43ZM12.09 21.8h-.01a9.88 9.88 0 0 1-5.03-1.38l-.36-.21-3.75.98 1-3.66-.23-.38a9.86 9.86 0 0 1-1.52-5.26c0-5.46 4.45-9.91 9.91-9.91a9.84 9.84 0 0 1 7.01 2.91 9.84 9.84 0 0 1 2.9 7.01c0 5.46-4.45 9.9-9.92 9.9Zm5.44-7.42c-.3-.15-1.77-.87-2.05-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.95 1.17-.17.2-.35.22-.65.07-.3-.15-1.26-.46-2.4-1.47-.89-.79-1.49-1.77-1.67-2.07-.17-.3-.02-.46.13-.61.13-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.03-.52-.07-.15-.67-1.62-.92-2.22-.24-.58-.48-.5-.67-.51h-.57c-.2 0-.52.07-.8.37-.27.3-1.05 1.02-1.05 2.49s1.08 2.89 1.23 3.09c.15.2 2.12 3.24 5.13 4.54.72.31 1.28.5 1.71.64.72.23 1.37.2 1.89.12.58-.09 1.77-.72 2.02-1.42.25-.7.25-1.3.17-1.42-.07-.12-.27-.2-.57-.35Z"/>
+        </svg>
+        COMPRAR VIP PELO WHATSAPP
+      </a>
+
+      <p class="vip-note">
+        O acesso VIP será liberado após a confirmação do pagamento.
+      </p>
+    </section>
 
     <section class="control-panel">
 
