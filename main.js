@@ -21,15 +21,17 @@ import {
   limit
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
+
 const firebaseConfig = {
   apiKey: "AIzaSyA8vhxyWyPosdtOa-diXmrl-5DDnkLb82Q",
   authDomain: "painel-anac-gb.firebaseapp.com",
   projectId: "painel-anac-gb",
-  storageBucket: "painel-anac-gb.appspot.com",
+  storageBucket: "painel-anac-gb.firebasestorage.app",
   messagingSenderId: "941890806312",
   appId: "1:941890806312:web:c4f861be9dc017d11a0b1d",
   measurementId: "G-1L4ESKJB2B"
 };
+
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
