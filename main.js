@@ -35,7 +35,9 @@ const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
 
-setPersistence(auth, browserLocalPersistence).catch(console.error);
+setPersistence(auth, browserLocalPersistence).catch(error => {
+  console.error("Erro ao configurar persistência:", error);
+});
 
 const $ = id => document.getElementById(id);
 
@@ -54,7 +56,8 @@ let cooldownInterval = null;
 
 const GENERATION_COOLDOWN_MS = 60 * 1000;
 
-// Registra o Service Worker do aplicativo NEXORA.
+// REGISTRO DO SERVICE WORKER
+
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
     navigator.serviceWorker.register("/service-worker.js").catch(error => {
@@ -63,13 +66,15 @@ if ("serviceWorker" in navigator) {
   });
 }
 
+// NAVEGAÇÃO
+
 function showScreen(screen) {
   loginScreen.hidden = screen !== "login";
   cadastroScreen.hidden = screen !== "cadastro";
   painel.hidden = screen !== "painel";
 }
 
-/* LOGIN */
+// LOGIN
 
 $("linkCadastro").addEventListener("click", event => {
   event.preventDefault();
@@ -87,14 +92,37 @@ $("formLogin").addEventListener("submit", async event => {
   event.preventDefault();
   $("erroLogin").textContent = "";
 
+  const email = $("emailLogin").value.trim();
+  const senha = $("senhaLogin").value;
+
+  if (!email || !senha) {
+    $("erroLogin").textContent = "Informe seu e-mail e sua senha.";
+    return;
+  }
+
+  const botao = $("formLogin").querySelector(
+    'button[type="submit"], button:not([type])'
+  );
+
+  if (botao) {
+    botao.disabled = true;
+    botao.textContent = "ENTRANDO...";
+  }
+
   try {
-    await signInWithEmailAndPassword(
-      auth,
-      $("emailLogin").value.trim(),
-      $("senhaLogin").value
-    );
+    await signInWithEmailAndPassword(auth, email, senha);
   } catch (error) {
+    console.error("ERRO REAL NO LOGIN:", {
+      code: error?.code,
+      message: error?.message
+    });
+
     $("erroLogin").textContent = traduzirErro(error);
+  } finally {
+    if (botao) {
+      botao.disabled = false;
+      botao.textContent = "ENTRAR";
+    }
   }
 });
 
@@ -102,14 +130,19 @@ $("formCadastro").addEventListener("submit", async event => {
   event.preventDefault();
   $("erroCadastro").textContent = "";
 
+  const email = $("emailCadastro").value.trim();
+  const senha = $("senhaCadastro").value;
+
+  if (!email || !senha) {
+    $("erroCadastro").textContent = "Informe seu e-mail e sua senha.";
+    return;
+  }
+
   try {
-    await createUserWithEmailAndPassword(
-      auth,
-      $("emailCadastro").value.trim(),
-      $("senhaCadastro").value
-    );
+    await createUserWithEmailAndPassword(auth, email, senha);
     showScreen("painel");
   } catch (error) {
+    console.error("ERRO REAL NO CADASTRO:", error);
     $("erroCadastro").textContent = traduzirErro(error);
   }
 });
@@ -129,6 +162,7 @@ onAuthStateChanged(auth, user => {
   showScreen(user ? "painel" : "login");
 });
 
+// TRADUÇÃO DOS ERROS DO FIREBASE
 
 function traduzirErro(error) {
   console.error("ERRO REAL DO FIREBASE:", {
@@ -149,16 +183,16 @@ function traduzirErro(error) {
     "auth/operation-not-allowed": "O login por e-mail e senha está desativado no Firebase.",
     "auth/user-disabled": "Esta conta foi desativada.",
     "auth/invalid-api-key": "A chave de configuração do Firebase é inválida.",
-    "auth/internal-error": "O Firebase apresentou um erro interno."
+    "auth/internal-error": "O Firebase apresentou um erro interno.",
+    "auth/app-not-authorized": "Este aplicativo não está autorizado no Firebase.",
+    "auth/requests-to-this-api-identitytoolkit-are-blocked": "As solicitações de autenticação estão bloqueadas no Firebase."
   };
 
   return mensagens[error?.code] ||
     `Erro no login (${error?.code || "desconhecido"}). ${error?.message || "Verifique o Firebase."}`;
 }
 
-}
-
-/* PRINT DO AVIATOR: ARMAZENAMENTO LOCAL */
+// PRINT DO AVIATOR: ARMAZENAMENTO LOCAL
 
 // Mantido o nome antigo para preservar os prints já salvos.
 const PRINT_DB_NAME = "jn01vip-local-media";
@@ -288,7 +322,7 @@ async function restaurarPrintAviator() {
   }
 }
 
-/* MÓDULOS */
+// MÓDULOS
 
 const jogos = ["Tigre", "Touro", "Midas", "Aviator"];
 
@@ -502,7 +536,7 @@ function abrirModulo(nome) {
   });
 }
 
-/* HISTÓRICO DO JOGO SELECIONADO */
+// HISTÓRICO DO JOGO SELECIONADO
 
 async function carregarFeedback(nome) {
   if (!usuarioAtual) {
@@ -534,7 +568,7 @@ async function carregarFeedback(nome) {
     }));
 }
 
-/* CONSULTA À IA */
+// CONSULTA À IA
 
 async function consultarIA(nome, feedback, historicoReal = []) {
   if (!usuarioAtual) {
@@ -596,7 +630,7 @@ async function consultarIA(nome, feedback, historicoReal = []) {
   };
 }
 
-/* LEITURA DO PRINT DO AVIATOR */
+// LEITURA DO PRINT DO AVIATOR
 
 function prepararImagemHistorico(file) {
   return new Promise((resolve, reject) => {
@@ -759,7 +793,7 @@ async function lerHistoricoPorImagem(file, automatico = false) {
   }
 }
 
-/* PLANO VISUAL DOS JOGOS PG */
+// PLANO VISUAL DOS JOGOS PG
 
 // Mantidas as chaves antigas para preservar os dados locais.
 function chaveCooldown(nome) {
@@ -915,7 +949,7 @@ function gerarPlanoPG() {
   return { turbo, normal, sequencia };
 }
 
-/* PROCESSAR MÓDULO */
+// PROCESSAR MÓDULO
 
 async function processarModulo(nome) {
   const button = $("btnProcessar");
@@ -1065,7 +1099,7 @@ async function processarModulo(nome) {
   }
 }
 
-/* SALVAR FEEDBACK */
+// SALVAR FEEDBACK
 
 async function registrarFeedback(nome, resultado) {
   const sucesso = $("feedbackSuccess");
@@ -1128,7 +1162,7 @@ async function registrarFeedback(nome, resultado) {
   }
 }
 
-/* CLIQUES DOS MÓDULOS */
+// CLIQUES DOS MÓDULOS
 
 document.querySelectorAll("[data-game]").forEach(button => {
   button.addEventListener("click", () => {
@@ -1136,7 +1170,7 @@ document.querySelectorAll("[data-game]").forEach(button => {
   });
 });
 
-/* ESTILOS NEXORA — PRETO E DOURADO */
+// ESTILOS NEXORA — PRETO E DOURADO
 
 if (!document.getElementById("nexoraCombinationStyles")) {
   const style = document.createElement("style");
