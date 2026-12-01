@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
@@ -13,6 +14,8 @@
   <link rel="stylesheet" href="/style.css">
 
   <style>
+    [hidden] { display: none !important; }
+
     .auth-screen {
       min-height: 100vh;
       min-height: 100dvh;
@@ -93,8 +96,6 @@
     .auth-error {
       text-align: center;
     }
-
-    /* ÁREA NEXORA VIP */
 
     .vip-section {
       position: relative;
@@ -228,8 +229,6 @@
       font-size: 29px;
     }
 
-    /* BOTÃO DE ATENDIMENTO WHATSAPP */
-
     .vip-whatsapp-button {
       display: flex;
       align-items: center;
@@ -267,11 +266,53 @@
       flex-shrink: 0;
     }
 
-    @media(max-width:480px) {
-      .auth-box {
-        max-width: 100%;
-      }
+    .vip-active-panel {
+      position: relative;
+      margin: 22px 0;
+      padding: 22px 17px;
+      border: 1px solid rgba(226,190,85,.48);
+      border-radius: 16px;
+      background:
+        radial-gradient(ellipse at top right,rgba(218,183,83,.18),transparent 60%),
+        linear-gradient(145deg,#17140b,#090909 70%);
+      box-shadow: 0 12px 35px rgba(0,0,0,.3);
+      text-align: center;
+    }
 
+    .vip-active-crown {
+      color: #f0d477;
+      font-size: 36px;
+      margin-bottom: 8px;
+    }
+
+    .vip-active-panel h2 {
+      color: #f3d77e;
+      letter-spacing: 3px;
+      margin: 0 0 9px;
+    }
+
+    .vip-active-panel p {
+      color: #c5bea9;
+      font-size: 12px;
+      line-height: 1.7;
+      margin: 7px 0;
+    }
+
+    .vip-active-badge {
+      display: inline-block;
+      margin: 8px 0;
+      padding: 7px 13px;
+      border: 1px solid rgba(226,190,85,.4);
+      border-radius: 30px;
+      color: #f0d477;
+      background: rgba(226,190,85,.1);
+      font-size: 10px;
+      font-weight: 900;
+      letter-spacing: 1.5px;
+    }
+
+    @media(max-width:480px) {
+      .auth-box { max-width: 100%; }
       .brand-mark {
         width: 100px;
         height: 100px;
@@ -284,7 +325,6 @@
 
   <section id="login" class="auth-screen">
     <form class="auth-box" id="formLogin">
-
       <div class="brand-mark">
         <img src="/icons/nexora.png" alt="NEXORA">
       </div>
@@ -293,22 +333,10 @@
       <p class="muted">TECNOLOGIA • INTELIGÊNCIA • EXCLUSIVIDADE</p>
 
       <label for="emailLogin">E-mail</label>
-      <input
-        type="email"
-        id="emailLogin"
-        autocomplete="username"
-        placeholder="Seu e-mail"
-        required
-      >
+      <input type="email" id="emailLogin" autocomplete="username" placeholder="Seu e-mail" required>
 
       <label for="senhaLogin">Senha</label>
-      <input
-        type="password"
-        id="senhaLogin"
-        autocomplete="current-password"
-        placeholder="Sua senha"
-        required
-      >
+      <input type="password" id="senhaLogin" autocomplete="current-password" placeholder="Sua senha" required>
 
       <button class="primary-button" type="submit">ENTRAR</button>
 
@@ -323,7 +351,6 @@
 
   <section id="cadastro" class="auth-screen" hidden>
     <form class="auth-box" id="formCadastro">
-
       <div class="brand-mark">
         <img src="/icons/nexora.png" alt="NEXORA">
       </div>
@@ -332,23 +359,10 @@
       <p class="muted">CRIE SUA CONTA</p>
 
       <label for="emailCadastro">E-mail</label>
-      <input
-        type="email"
-        id="emailCadastro"
-        autocomplete="username"
-        placeholder="Seu e-mail"
-        required
-      >
+      <input type="email" id="emailCadastro" autocomplete="username" placeholder="Seu e-mail" required>
 
       <label for="senhaCadastro">Senha</label>
-      <input
-        type="password"
-        id="senhaCadastro"
-        autocomplete="new-password"
-        minlength="6"
-        placeholder="Mínimo de 6 caracteres"
-        required
-      >
+      <input type="password" id="senhaCadastro" autocomplete="new-password" minlength="6" placeholder="Mínimo de 6 caracteres" required>
 
       <button class="primary-button" type="submit">CADASTRAR</button>
 
@@ -369,53 +383,34 @@
         <h1>NEXORA <span>FREE</span></h1>
       </div>
 
-      <button id="btnSair" class="logout-button" type="button">
-        SAIR
-      </button>
+      <button id="btnSair" class="logout-button" type="button">SAIR</button>
     </header>
 
-    <!-- NEXORA VIP -->
-
+    <!-- APRESENTAÇÃO PARA QUEM AINDA NÃO É VIP -->
     <section class="vip-section" id="vipSection">
+
       <div class="vip-topline">
         <span class="vip-label">EXPERIÊNCIA EXCLUSIVA</span>
         <span class="vip-status">NEXORA VIP</span>
       </div>
 
       <div class="vip-lock-icon">♛</div>
-
       <h2 class="vip-title">NEXORA VIP</h2>
 
       <p class="vip-description">
-        Uma experiência premium, com recursos exclusivos e uma área
-        dedicada aos assinantes VIP.
+        Uma experiência premium, com recursos exclusivos e uma área dedicada aos assinantes VIP.
       </p>
 
       <ul class="vip-benefits">
-        <li>
-          <span class="vip-check">✓</span>
-          Área exclusiva para assinantes
-        </li>
-        <li>
-          <span class="vip-check">✓</span>
-          Recursos premium da plataforma
-        </li>
-        <li>
-          <span class="vip-check">✓</span>
-          Plano de assinatura mensal
-        </li>
-        <li>
-          <span class="vip-check">✓</span>
-          Pagamento via PIX
-        </li>
+        <li><span class="vip-check">✓</span> Área exclusiva para assinantes</li>
+        <li><span class="vip-check">✓</span> Recursos premium da plataforma</li>
+        <li><span class="vip-check">✓</span> Plano de assinatura mensal</li>
+        <li><span class="vip-check">✓</span> Pagamento via PIX</li>
       </ul>
 
       <div class="vip-payment-info">
         <strong>ASSINATURA MENSAL</strong>
-        <p>
-          Entre em contato pelo WhatsApp para conhecer o plano
-          e receber as instruções de pagamento.
-        </p>
+        <p>Entre em contato pelo WhatsApp para conhecer o plano e receber as instruções de pagamento.</p>
       </div>
 
       <a
@@ -432,8 +427,17 @@
       </a>
 
       <p class="vip-note">
-        O acesso VIP será liberado após a confirmação do pagamento.
+        O acesso será liberado pelo administrador após a confirmação do pagamento.
       </p>
+    </section>
+
+    <!-- ÁREA EXIBIDA SOMENTE PARA VIP ATIVO -->
+    <section class="vip-active-panel" id="vipActiveSection" hidden>
+      <div class="vip-active-crown">♛</div>
+      <h2>NEXORA VIP</h2>
+      <span class="vip-active-badge">ASSINATURA ATIVA</span>
+      <p>Seu acesso exclusivo está liberado.</p>
+      <p id="vipExpirationInfo">Aproveite sua experiência NEXORA VIP.</p>
     </section>
 
     <section class="control-panel">
@@ -453,37 +457,25 @@
 
         <button class="game-button tiger" type="button" data-game="Tigre">
           <span class="game-icon">🐯</span>
-          <span>
-            <strong>TIGRE</strong>
-            <small>ABRIR MÓDULO</small>
-          </span>
+          <span><strong>TIGRE</strong><small>ABRIR MÓDULO</small></span>
           <span class="button-arrow">›</span>
         </button>
 
         <button class="game-button bull" type="button" data-game="Touro">
           <span class="game-icon">🐂</span>
-          <span>
-            <strong>TOURO</strong>
-            <small>ABRIR MÓDULO</small>
-          </span>
+          <span><strong>TOURO</strong><small>ABRIR MÓDULO</small></span>
           <span class="button-arrow">›</span>
         </button>
 
         <button class="game-button bull" type="button" data-game="Midas">
           <span class="game-icon">💰</span>
-          <span>
-            <strong>MIDAS</strong>
-            <small>ABRIR MÓDULO</small>
-          </span>
+          <span><strong>MIDAS</strong><small>ABRIR MÓDULO</small></span>
           <span class="button-arrow">›</span>
         </button>
 
         <button class="game-button bull" type="button" data-game="Aviator">
           <span class="game-icon">✈️</span>
-          <span>
-            <strong>AVIATOR</strong>
-            <small>ABRIR MÓDULO</small>
-          </span>
+          <span><strong>AVIATOR</strong><small>ABRIR MÓDULO</small></span>
           <span class="button-arrow">›</span>
         </button>
 
@@ -500,13 +492,11 @@
     </section>
 
     <section class="platform-section">
-
       <div class="section-heading platform-heading">
         <div>
           <div class="eyebrow">AMBIENTE EXTERNO</div>
           <h2>Plataforma</h2>
         </div>
-
         <span class="platform-tag">VISUALIZAÇÃO</span>
       </div>
 
@@ -523,7 +513,6 @@
       <p class="frame-note">
         Se o conteúdo não carregar, verifique se a plataforma externa permite incorporação em iframe.
       </p>
-
     </section>
 
     <footer class="page-footer">

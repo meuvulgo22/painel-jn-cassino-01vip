@@ -44,6 +44,9 @@ const ADMIN_EMAIL = "gbx100k@gmail.com";
 const VIP_DIAS = 30;
 const VIP_MS = VIP_DIAS * 24 * 60 * 60 * 1000;
 
+const LIMITE_FREE_DIARIO = 20;
+let usoIAAtual = null;
+
 // Tempo mínimo entre análises: 60 segundos.
 const GENERATION_COOLDOWN_MS = 60 * 1000;
 
@@ -209,6 +212,9 @@ function prepararAreaConta() {
       <p id="nexoraAccountDescription">
         Você está utilizando o acesso gratuito.
       </p>
+      <div id="nexoraUsageStatus">
+        Limite FREE: 20 consultas por dia.
+      </div>
     `;
 
     if (workspace?.parentElement) {
@@ -220,7 +226,63 @@ function prepararAreaConta() {
 }
 
 
-// CONTROLE VISUAL DO VIP
+// CONTADOR FREE E CONTROLE FREE/VIP
+
+function atualizarUsoIA(dados = {}) {
+  if (!dados || typeof dados !== "object") return;
+
+  if (
+    dados.plano !== undefined ||
+    dados.consultasRestantes !== undefined ||
+    dados.limiteDiario !== undefined ||
+    dados.limiteAtingido !== undefined
+  ) {
+    usoIAAtual = {
+      plano: String(dados.plano || usoIAAtual?.plano || "FREE").toUpperCase(),
+      consultasRestantes:
+        Number.isFinite(Number(dados.consultasRestantes))
+          ? Number(dados.consultasRestantes)
+          : usoIAAtual?.consultasRestantes,
+      limiteDiario:
+        Number.isFinite(Number(dados.limiteDiario))
+          ? Number(dados.limiteDiario)
+          : LIMITE_FREE_DIARIO,
+      limiteAtingido: Boolean(dados.limiteAtingido)
+    };
+  }
+
+  exibirUsoIA();
+}
+
+function exibirUsoIA() {
+  const elemento = $("nexoraUsageStatus");
+
+  if (!elemento) return;
+
+  const vip = vipEstaAtivo(perfilAtual);
+
+  if (vip || usoIAAtual?.plano === "VIP") {
+    elemento.textContent = "NEXORA VIP: consultas ilimitadas, sem consumir o limite FREE.";
+    elemento.dataset.plan = "vip";
+    return;
+  }
+
+  const restante = usoIAAtual?.consultasRestantes;
+
+  if (Number.isFinite(restante)) {
+    const limite = usoIAAtual.limiteDiario || LIMITE_FREE_DIARIO;
+
+    elemento.textContent = usoIAAtual.limiteAtingido || restante <= 0
+      ? "Limite diário atingido: 0/20 consultas restantes. Tente novamente amanhã ou assine o VIP."
+      : `Consultas FREE hoje: ${restante}/${limite} restantes.`;
+
+    elemento.dataset.plan = "free";
+    return;
+  }
+
+  elemento.textContent = "NEXORA FREE: 20 consultas por dia. O saldo será atualizado após sua primeira consulta.";
+  elemento.dataset.plan = "free";
+}
 
 function atualizarVisibilidadeVIP(perfil) {
   const ativo = vipEstaAtivo(perfil);
@@ -230,15 +292,12 @@ function atualizarVisibilidadeVIP(perfil) {
   const areaVip = $("vipActiveSection");
   const expiracao = $("vipExpirationInfo");
 
-  // Administrador não precisa visualizar a propaganda de assinatura.
   if (admin) {
     if (apresentacao) apresentacao.hidden = true;
     if (areaVip) areaVip.hidden = true;
     return;
   }
 
-  // FREE ou VIP vencido: apresenta a oferta.
-  // VIP ativo: mostra diretamente a área exclusiva.
   if (apresentacao) {
     apresentacao.hidden = ativo;
   }
@@ -277,6 +336,7 @@ function atualizarAreaConta(perfil) {
     badge.textContent = "ADMIN";
     titulo.textContent = "NEXORA ADMINISTRADOR";
     descricao.textContent = "Conta administrativa autorizada.";
+    exibirUsoIA();
     return;
   }
 
@@ -299,6 +359,8 @@ function atualizarAreaConta(perfil) {
         "Você está utilizando o acesso gratuito. Conheça o NEXORA VIP.";
     }
   }
+
+  exibirUsoIA();
 }
 
 
@@ -722,6 +784,7 @@ onAuthStateChanged(auth, async user => {
   processamentoAtual++;
   analiseAtual = null;
   perfilAtual = null;
+  usoIAAtual = null;
 
   if (cooldownInterval) {
     window.clearInterval(cooldownInterval);
@@ -1195,6 +1258,8 @@ async function consultarIA(nome, feedback, historicoReal = []) {
     throw new Error("Resposta inválida do servidor.");
   }
 
+  atualizarUsoIA(dados);
+
   if (!resposta.ok) {
     throw new Error(
       dados.error || "Não foi possível consultar a IA."
@@ -1348,6 +1413,8 @@ async function lerHistoricoPorImagem(file, automatico = false) {
     } catch {
       throw new Error("O servidor retornou uma resposta inválida.");
     }
+
+    atualizarUsoIA(dados);
 
     if (!resposta.ok) {
       throw new Error(dados.error || "Não foi possível ler o print.");
@@ -1831,6 +1898,28 @@ if (!document.getElementById("nexoraCombinationStyles")) {
       color:#b8b09c;
       font-size:11px;
       line-height:1.6;
+    }
+
+    #nexoraUsageStatus {
+      margin-top:12px;
+      padding:10px 11px;
+      border:1px solid rgba(212,175,55,.25);
+      border-radius:9px;
+      background:rgba(0,0,0,.35);
+      color:#e8c75d;
+      font-size:10px;
+      font-weight:700;
+      line-height:1.6;
+    }
+
+    #nexoraUsageStatus[data-plan="vip"] {
+      border-color:rgba(212,175,55,.5);
+      background:rgba(212,175,55,.09);
+      color:#f0d77d;
+    }
+
+    #nexoraUsageStatus[data-plan="free"] {
+      color:#d6c99f;
     }
 
     #adminPanel {
