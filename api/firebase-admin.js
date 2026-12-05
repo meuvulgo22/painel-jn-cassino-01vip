@@ -1,6 +1,6 @@
-
 import { initializeApp, cert, getApps } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
+import { getAuth } from "firebase-admin/auth";
 
 let app;
 
@@ -14,7 +14,8 @@ function obterCredenciais() {
   const credenciais = JSON.parse(valor);
 
   if (credenciais.private_key) {
-    credenciais.private_key = credenciais.private_key.replace(/\\n/g, "\n");
+    credenciais.private_key =
+      credenciais.private_key.replace(/\\n/g, "\n");
   }
 
   return credenciais;
@@ -29,3 +30,4 @@ if (getApps().length) {
 }
 
 export const adminDb = getFirestore(app);
+export const adminAuth = getAuth(app);
