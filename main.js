@@ -208,12 +208,25 @@ function prepararAreaConta() {
         <span class="nexora-account-label">SUA ASSINATURA</span>
         <span id="nexoraAccountBadge">FREE</span>
       </div>
+
       <strong id="nexoraAccountTitle">NEXORA FREE</strong>
+
       <p id="nexoraAccountDescription">
         Você está utilizando o acesso gratuito.
       </p>
+
       <div id="nexoraUsageStatus">
         Limite FREE: 20 consultas por dia.
+      </div>
+
+      <div class="nexora-telegram-area">
+        <button id="btnVincularTelegram" type="button">
+          🔗 VINCULAR TELEGRAM
+        </button>
+
+        <p id="telegramLinkStatus">
+          Conecte seu Telegram à sua conta NEXORA.
+        </p>
       </div>
     `;
 
@@ -221,6 +234,121 @@ function prepararAreaConta() {
       workspace.parentElement.insertBefore(area, workspace);
     } else {
       painel.appendChild(area);
+    }
+  }
+
+  const botaoTelegram = $("btnVincularTelegram");
+
+  if (
+    botaoTelegram &&
+    !botaoTelegram.dataset.eventoConfigurado
+  ) {
+    botaoTelegram.dataset.eventoConfigurado = "true";
+
+    botaoTelegram.addEventListener("click", gerarCodigoTelegram);
+  }
+}
+
+
+// VINCULAÇÃO DO TELEGRAM
+
+async function gerarCodigoTelegram() {
+  const botao = $("btnVincularTelegram");
+  const status = $("telegramLinkStatus");
+
+  if (!usuarioAtual) {
+    if (status) {
+      status.textContent = "Entre na sua conta NEXORA primeiro.";
+    }
+    return;
+  }
+
+  if (botao) {
+    botao.disabled = true;
+    botao.textContent = "GERANDO CÓDIGO...";
+  }
+
+  if (status) {
+    status.textContent = "Gerando seu código de vinculação...";
+  }
+
+  try {
+    const token = await usuarioAtual.getIdToken();
+
+    const resposta = await fetch("/api/telegram-link", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${token}`
+      },
+      body: JSON.stringify({})
+    });
+
+    let dados;
+
+    try {
+      dados = await resposta.json();
+    } catch {
+      throw new Error("Resposta inválida do servidor.");
+    }
+
+    if (!resposta.ok || !dados.ok) {
+      throw new Error(
+        dados.error || "Não foi possível gerar o código."
+      );
+    }
+
+    if (status) {
+      status.replaceChildren();
+
+      const texto = document.createElement("span");
+      texto.textContent = "SEU CÓDIGO DE VINCULAÇÃO:";
+
+      const codigo = document.createElement("strong");
+      codigo.textContent = dados.codigo;
+
+      const instrucoes = document.createElement("p");
+      instrucoes.textContent =
+        `Abra o bot NEXORA e envie: /vincular ${dados.codigo}`;
+
+      const validade = document.createElement("small");
+      validade.textContent =
+        "Este código expira em 10 minutos e só pode ser usado uma vez.";
+
+      const link = document.createElement("a");
+      link.href = dados.bot;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = "ABRIR NEXORA ASSISTANT";
+
+      status.append(
+        texto,
+        codigo,
+        instrucoes,
+        validade,
+        link
+      );
+    }
+
+    if (botao) {
+      botao.textContent = "GERAR NOVO CÓDIGO";
+    }
+
+  } catch (error) {
+    console.error("Erro na vinculação Telegram:", error);
+
+    if (status) {
+      status.textContent =
+        error.message || "Erro ao gerar código.";
+    }
+
+    if (botao) {
+      botao.textContent = "TENTAR NOVAMENTE";
+    }
+
+  } finally {
+    if (botao) {
+      botao.disabled = false;
     }
   }
 }
@@ -262,7 +390,9 @@ function exibirUsoIA() {
   const vip = vipEstaAtivo(perfilAtual);
 
   if (vip || usoIAAtual?.plano === "VIP") {
-    elemento.textContent = "NEXORA VIP: consultas ilimitadas, sem consumir o limite FREE.";
+    elemento.textContent =
+      "NEXORA VIP: consultas ilimitadas, sem consumir o limite FREE.";
+
     elemento.dataset.plan = "vip";
     return;
   }
@@ -280,7 +410,9 @@ function exibirUsoIA() {
     return;
   }
 
-  elemento.textContent = "NEXORA FREE: 20 consultas por dia. O saldo será atualizado após sua primeira consulta.";
+  elemento.textContent =
+    "NEXORA FREE: 20 consultas por dia. O saldo será atualizado após sua primeira consulta.";
+
   elemento.dataset.plan = "free";
 }
 
@@ -1922,6 +2054,57 @@ if (!document.getElementById("nexoraCombinationStyles")) {
       color:#d6c99f;
     }
 
+    .nexora-telegram-area {
+      margin-top:14px;
+      padding:13px;
+      border:1px solid rgba(212,175,55,.25);
+      border-radius:10px;
+      background:rgba(0,0,0,.35);
+    }
+
+    #btnVincularTelegram {
+      width:100%;
+      min-height:43px;
+      padding:10px;
+      border:1px solid rgba(212,175,55,.55);
+      border-radius:8px;
+      background:linear-gradient(135deg,#30250d,#171108);
+      color:#e8c75d;
+      font-size:10px;
+      font-weight:900;
+      letter-spacing:1px;
+      cursor:pointer;
+    }
+
+    #btnVincularTelegram:disabled {
+      opacity:.6;
+      cursor:wait;
+    }
+
+    #telegramLinkStatus {
+      margin-top:10px;
+      color:#c7bd9f;
+      font-size:11px;
+      line-height:1.7;
+      overflow-wrap:anywhere;
+    }
+
+    #telegramLinkStatus strong {
+      display:block;
+      margin:8px 0;
+      color:#e8c75d;
+      font-size:23px;
+      letter-spacing:4px;
+    }
+
+    #telegramLinkStatus a {
+      display:inline-block;
+      margin-top:10px;
+      color:#e8c75d;
+      font-weight:900;
+      text-decoration:none;
+    }
+
     #adminPanel {
       margin:18px 0;
       padding:16px;
@@ -2313,4 +2496,4 @@ if (!document.getElementById("nexoraCombinationStyles")) {
   document.head.appendChild(style);
 }
 
-console.log("NEXORA: módulos, IA e painel administrativo carregados.");
+console.log("NEXORA: módulos, IA, painel administrativo e Telegram carregados.");
