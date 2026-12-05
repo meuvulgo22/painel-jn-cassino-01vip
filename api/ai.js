@@ -3,14 +3,28 @@ import { createRemoteJWKSet, jwtVerify } from "jose";
 import { adminDb } from "./firebase-admin.js";
 
 const PROJECT_ID = "painel-anac-gb";
+
 const GOOGLE_KEYS = createRemoteJWKSet(
-  new URL("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com")
+  new URL(
+    "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com"
+  )
 );
 
 const GAMES = ["Tigre", "Touro", "Midas", "Aviator"];
+
 const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
 const LIMITE_FREE_DIARIO = 20;
 const TIME_ZONE = "America/Sao_Paulo";
+
+const TOKIA_ENDPOINT =
+  "https://api.usetokia.com/v1/chat/completions";
+
+const OPENROUTER_ENDPOINT =
+  "https://openrouter.ai/api/v1/chat/completions";
+
+// ==========================================
+// AUTENTICAÇÃO FIREBASE
+// ==========================================
 
 async function authenticate(req) {
   const authorization = req.headers.authorization || "";
@@ -34,6 +48,10 @@ async function authenticate(req) {
 
   return payload.sub;
 }
+
+// ==========================================
+// DATA BRASÍLIA
+// ==========================================
 
 function dataBrasilia() {
   return new Intl.DateTimeFormat("en-CA", {
@@ -60,11 +78,21 @@ function converterData(data) {
   }
 
   const resultado = new Date(data);
-  return Number.isNaN(resultado.getTime()) ? null : resultado;
+
+  return Number.isNaN(resultado.getTime())
+    ? null
+    : resultado;
 }
 
+// ==========================================
+// VERIFICAR VIP
+// ==========================================
+
 async function verificarPlano(uid) {
-  const referencia = adminDb.collection("usuarios").doc(uid);
+  const referencia = adminDb
+    .collection("usuarios")
+    .doc(uid);
+
   const snapshot = await referencia.get();
 
   if (!snapshot.exists) {
@@ -72,7 +100,10 @@ async function verificarPlano(uid) {
   }
 
   const perfil = snapshot.data() || {};
-  const vencimento = converterData(perfil.vipExpiraEm);
+
+  const vencimento = converterData(
+    perfil.vipExpiraEm
+  );
 
   const vip =
     perfil.vipAtivo === true &&
@@ -81,6 +112,10 @@ async function verificarPlano(uid) {
 
   return { vip };
 }
+
+// ==========================================
+// LIMITE FREE
+// ==========================================
 
 async function reservarConsultaFree(uid) {
   const hoje = dataBrasilia();
@@ -91,7 +126,10 @@ async function reservarConsultaFree(uid) {
 
   return adminDb.runTransaction(async transaction => {
     const snapshot = await transaction.get(referencia);
-    const dados = snapshot.exists ? snapshot.data() : {};
+
+    const dados = snapshot.exists
+      ? snapshot.data()
+      : {};
 
     let utilizadas = dados?.data === hoje
       ? Number(dados?.consultas || 0)
@@ -150,13 +188,22 @@ async function devolverConsultaFree(uid, data) {
       });
     });
   } catch (error) {
-    console.error("Erro ao devolver consulta:", error);
+    console.error(
+      "Erro ao devolver consulta:",
+      error
+    );
   }
 }
 
+// ==========================================
+// VALIDAR IMAGEM
+// ==========================================
+
 function extrairImagem(dataUrl) {
   if (typeof dataUrl !== "string") {
-    throw new Error("Envie uma imagem do histórico.");
+    throw new Error(
+      "Envie uma imagem do histórico."
+    );
   }
 
   const match = dataUrl.match(
@@ -164,14 +211,24 @@ function extrairImagem(dataUrl) {
   );
 
   if (!match) {
-    throw new Error("Formato de imagem inválido. Use JPG, PNG ou WEBP.");
+    throw new Error(
+      "Formato de imagem inválido. Use JPG, PNG ou WEBP."
+    );
   }
 
   const base64 = match[2];
-  const tamanho = Math.floor(base64.length * 3 / 4);
 
-  if (tamanho <= 0 || tamanho > MAX_IMAGE_BYTES) {
-    throw new Error("A imagem deve ter no máximo 3 MB.");
+  const tamanho = Math.floor(
+    base64.length * 3 / 4
+  );
+
+  if (
+    tamanho <= 0 ||
+    tamanho > MAX_IMAGE_BYTES
+  ) {
+    throw new Error(
+      "A imagem deve ter no máximo 3 MB."
+    );
   }
 
   return {
@@ -180,7 +237,13 @@ function extrairImagem(dataUrl) {
   };
 }
 
-async function chamarOpenRouter(
+// ==========================================
+// CHAMADA DE IA
+// FREE = OPENROUTER
+// VIP = TOKIA
+// ==========================================
+
+async function chamarIA(
   apiKey,
   messages,
   maxTokens = 320,
@@ -188,7 +251,28 @@ async function chamarOpenRouter(
   precisaImagem = false,
   modeloVIP = null
 ) {
-  const modelos = modeloVIP
+  const usandoTokia = Boolean(modeloVIP);
+
+  const chave = usandoTokia
+    ? process.env.TOKIA_API_KEY
+    : apiKey;
+
+  const endpoint = usandoTokia
+    ? TOKIA_ENDPOINT
+    : OPENROUTER_ENDPOINT;
+
+  if (!chave) {
+    throw Object.assign(
+      new Error(
+        usandoTokia
+          ? "Chave Tokia não configurada."
+          : "Chave OpenRouter não configurada."
+      ),
+      { statusCode: 503 }
+    );
+  }
+
+  const modelos = usandoTokia
     ? [modeloVIP]
     : precisaImagem
       ? [
@@ -212,7 +296,9 @@ async function chamarOpenRouter(
             if (
               i !== messages.length - 1 ||
               typeof m.content !== "string"
-            ) return m;
+            ) {
+              return m;
+            }
 
             return {
               ...m,
@@ -223,108 +309,165 @@ async function chamarOpenRouter(
 
       const limite = tentativa === 0
         ? maxTokens
-        : Math.min(1800, Math.max(900, maxTokens * 2));
-
-      let response;
-      let data;
+        : Math.min(
+            1800,
+            Math.max(900, maxTokens * 2)
+          );
 
       try {
-        response = await fetch(
-          "https://openrouter.ai/api/v1/chat/completions",
-          {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${apiKey}`,
-              "Content-Type": "application/json",
-              "X-Title": "NEXORA"
-            },
-            body: JSON.stringify({
-              model,
-              messages: mensagens,
-              temperature,
-              max_tokens: limite,
-              reasoning: {
-                enabled: false,
-                effort: "none"
-              },
-              provider: {
-                allow_fallbacks: true
-              }
-            })
-          }
-        );
-
-        data = await response.json().catch(() => ({}));
-      } catch (error) {
-        ultimoErro = new Error(
-          `Falha de conexão com a IA: ${error.message}`
-        );
-        continue;
-      }
-
-      if (!response.ok) {
-        const code = Number(
-          data?.error?.code || response.status
-        );
-
-        const message =
-          data?.error?.message || `HTTP ${response.status}`;
-
-        console.error("OpenRouter falhou:", {
+        const body = {
           model,
-          code,
-          message
+          messages: mensagens,
+          temperature,
+          max_tokens: limite
+        };
+
+        if (!usandoTokia) {
+          body.reasoning = {
+            enabled: false,
+            effort: "none"
+          };
+
+          body.provider = {
+            allow_fallbacks: true
+          };
+        }
+
+        const response = await fetch(endpoint, {
+          method: "POST",
+
+          headers: {
+            Authorization: `Bearer ${chave}`,
+            "Content-Type": "application/json",
+
+            ...(usandoTokia
+              ? {}
+              : { "X-Title": "NEXORA" })
+          },
+
+          body: JSON.stringify(body)
         });
 
-        ultimoErro = new Error(
-          code === 429
-            ? "Limite temporário da IA atingido. Aguarde e tente novamente."
-            : code === 402
-              ? "Saldo insuficiente ou pagamento necessário na OpenRouter."
-              : `Modelo indisponível (${code}): ${message}`
+        const data = await response
+          .json()
+          .catch(() => ({}));
+
+        if (!response.ok) {
+          const code = Number(
+            data?.error?.code || response.status
+          );
+
+          const message =
+            data?.error?.message ||
+            `HTTP ${response.status}`;
+
+          console.error(
+            usandoTokia
+              ? "Tokia falhou:"
+              : "OpenRouter falhou:",
+            {
+              model,
+              code,
+              message
+            }
+          );
+
+          ultimoErro = Object.assign(
+            new Error(
+              code === 402
+                ? "Saldo insuficiente na plataforma de IA."
+                : code === 429
+                  ? "Limite temporário da IA atingido. Aguarde e tente novamente."
+                  : `Erro da IA (${code}): ${message}`
+            ),
+            {
+              statusCode:
+                code === 429
+                  ? 429
+                  : code === 402
+                    ? 503
+                    : 502
+            }
+          );
+
+          if (
+            code === 401 ||
+            code === 402 ||
+            code === 403 ||
+            usandoTokia
+          ) {
+            break;
+          }
+
+          continue;
+        }
+
+        const choice = data?.choices?.[0];
+
+        const content = choice?.message?.content;
+
+        const texto = Array.isArray(content)
+          ? content.map(part =>
+              typeof part === "string"
+                ? part
+                : part?.text || ""
+            ).join("\n")
+          : String(content || "");
+
+        if (
+          texto.trim() &&
+          choice?.finish_reason !== "length"
+        ) {
+          console.info(
+            "NEXORA provedor:",
+            usandoTokia
+              ? "TOKIA"
+              : "OPENROUTER",
+            "modelo:",
+            data.model || model
+          );
+
+          return texto.trim();
+        }
+
+        ultimoErro = Object.assign(
+          new Error(
+            "A IA não conseguiu concluir a resposta."
+          ),
+          { statusCode: 503 }
         );
 
-        ultimoErro.statusCode =
-          code === 429 ? 429 : code === 402 ? 503 : 502;
+        if (usandoTokia) break;
 
-        if (code === 401 || code === 402) break;
-
-        continue;
+      } catch (error) {
+        ultimoErro = Object.assign(
+          new Error(
+            `Falha de conexão com a IA: ${error.message}`
+          ),
+          { statusCode: 502 }
+        );
       }
-
-      const choice = data?.choices?.[0];
-      const content = choice?.message?.content;
-
-      const text = Array.isArray(content)
-        ? content.map(part =>
-            typeof part === "string" ? part : part?.text || ""
-          ).join("\n")
-        : String(content || "");
-
-      if (text.trim() && choice?.finish_reason !== "length") {
-        console.info("NEXORA modelo utilizado:", data.model || model);
-        return text.trim();
-      }
-
-      ultimoErro = new Error(
-        "A IA não conseguiu concluir a resposta. Tente novamente."
-      );
-
-      ultimoErro.statusCode = 503;
-      break;
     }
   }
 
   throw ultimoErro || Object.assign(
-    new Error("A inteligência está temporariamente indisponível."),
+    new Error(
+      "A inteligência está temporariamente indisponível."
+    ),
     { statusCode: 503 }
   );
 }
 
+// ==========================================
+// NORMALIZAR MULTIPLICADORES
+// ==========================================
+
 function normalizarMultiplicadores(conteudo) {
   const texto = Array.isArray(conteudo)
     ? conteudo.map(parte =>
-        typeof parte === "string" ? parte : parte?.text || ""
+        typeof parte === "string"
+          ? parte
+          : parte?.text || ""
       ).join("\n")
     : String(conteudo || "");
 
@@ -338,25 +481,34 @@ function normalizarMultiplicadores(conteudo) {
   try {
     const json = JSON.parse(limpo);
 
-    if (Array.isArray(json)) valores = json;
-    else if (Array.isArray(json?.multiplicadores)) {
+    if (Array.isArray(json)) {
+      valores = json;
+    } else if (
+      Array.isArray(json?.multiplicadores)
+    ) {
       valores = json.multiplicadores;
-    } else if (Array.isArray(json?.results)) {
+    } else if (
+      Array.isArray(json?.results)
+    ) {
       valores = json.results;
     }
   } catch {}
 
   if (!valores) {
     const marcados = [
-      ...limpo.matchAll(/(\d{1,5}(?:[.,]\d{1,3})?)\s*x\b/gi)
+      ...limpo.matchAll(
+        /(\d{1,5}(?:[.,]\d{1,3})?)\s*x\b/gi
+      )
     ].map(match => match[1]);
 
     if (marcados.length) {
       valores = marcados;
     } else {
-      const linhas = limpo.split(/\r?\n/).filter(linha =>
-        /(?:^|[\s,:;•-])\d{1,5}[.,]\d{1,3}(?:\s|$)/.test(linha)
-      );
+      const linhas = limpo
+        .split(/\r?\n/)
+        .filter(linha =>
+          /(?:^|[\s,:;•-])\d{1,5}[.,]\d{1,3}(?:\s|$)/.test(linha)
+        );
 
       valores = linhas.flatMap(linha =>
         linha.match(/\d{1,5}[.,]\d{1,3}/g) || []
@@ -378,14 +530,22 @@ function normalizarMultiplicadores(conteudo) {
     if (!match) continue;
 
     const numero = Number(
-      `${match[1]}.${(match[2] || "").padEnd(2, "0").slice(0, 2)}`
+      `${match[1]}.${(match[2] || "")
+        .padEnd(2, "0")
+        .slice(0, 2)}`
     );
 
-    if (!Number.isFinite(numero) || numero < 1 || numero > 100000) {
+    if (
+      !Number.isFinite(numero) ||
+      numero < 1 ||
+      numero > 100000
+    ) {
       continue;
     }
 
-    resultado.push(`${numero.toFixed(2)}x`);
+    resultado.push(
+      `${numero.toFixed(2)}x`
+    );
 
     if (resultado.length >= 80) break;
   }
@@ -393,16 +553,22 @@ function normalizarMultiplicadores(conteudo) {
   return resultado;
 }
 
+// ==========================================
+// LEITURA DE IMAGEM AVIATOR
+// ==========================================
+
 async function lerHistoricoImagem(
   apiKey,
   imagem,
   modeloVIP = null
 ) {
-  const conteudo = await chamarOpenRouter(
+  const conteudo = await chamarIA(
     apiKey,
+
     [
       {
         role: "system",
+
         content: `Você é um leitor visual de histórico do jogo Aviator.
 
 Leia cuidadosamente os multiplicadores visíveis na imagem.
@@ -417,15 +583,19 @@ REGRAS:
 - Se nenhum puder ser lido com segurança, retorne:
 {"multiplicadores":[]}.`
       },
+
       {
         role: "user",
+
         content: [
           {
             type: "text",
             text: "Leia todos os multiplicadores visíveis nesta captura."
           },
+
           {
             type: "image_url",
+
             image_url: {
               url: imagem.dataUrl
             }
@@ -433,6 +603,7 @@ REGRAS:
         ]
       }
     ],
+
     1200,
     0.1,
     true,
@@ -441,6 +612,10 @@ REGRAS:
 
   return normalizarMultiplicadores(conteudo);
 }
+
+// ==========================================
+// HANDLER PRINCIPAL
+// ==========================================
 
 export default async function handler(req, res) {
   if (req.method !== "POST") {
@@ -461,12 +636,6 @@ export default async function handler(req, res) {
 
   const apiKey = process.env.OPENROUTER_API_KEY;
 
-  if (!apiKey) {
-    return res.status(500).json({
-      error: "Chave OpenRouter não configurada."
-    });
-  }
-
   let reserva = null;
 
   try {
@@ -478,104 +647,157 @@ export default async function handler(req, res) {
       ultimosAlvos
     } = req.body || {};
 
-    if (action !== "ler_historico" && !GAMES.includes(jogo)) {
+    if (
+      action !== "ler_historico" &&
+      !GAMES.includes(jogo)
+    ) {
       return res.status(400).json({
         error: "Jogo inválido."
       });
     }
 
-    if (action === "ler_historico" && jogo !== "Aviator") {
+    if (
+      action === "ler_historico" &&
+      jogo !== "Aviator"
+    ) {
       return res.status(400).json({
         error: "Leitura de imagem disponível apenas para Aviator."
       });
     }
 
-    // Confere a assinatura diretamente no Firestore.
+    // Verifica assinatura no Firestore.
     const plano = await verificarPlano(uid);
 
-    // VIP usa o modelo configurado no Vercel.
+    // FREE usa OpenRouter.
+    // VIP usa Tokia.
     const modeloVIP = plano.vip
-      ? process.env.OPENROUTER_VIP_MODEL
+      ? (
+          process.env.TOKIA_VIP_MODEL ||
+          "gemini-2.5-flash-lite"
+        )
       : null;
 
-    if (plano.vip && !modeloVIP) {
+    if (
+      plano.vip &&
+      !process.env.TOKIA_API_KEY
+    ) {
       return res.status(503).json({
-        error: "A IA VIP ainda não foi configurada. Tente novamente mais tarde."
+        error: "Chave da IA VIP não configurada."
       });
     }
 
-    // FREE tem 20 consultas diárias.
-    // VIP não consome o limite gratuito.
+    if (
+      !plano.vip &&
+      !apiKey
+    ) {
+      return res.status(503).json({
+        error: "Chave da IA FREE não configurada."
+      });
+    }
+
+    // FREE possui 20 consultas diárias.
+    // VIP não utiliza o limite FREE.
     if (!plano.vip) {
       reserva = await reservarConsultaFree(uid);
 
       if (!reserva.permitida) {
         return res.status(429).json({
           error: "Você utilizou suas 20 consultas gratuitas de hoje. Assine o NEXORA VIP para continuar.",
+
           limiteAtingido: true,
           plano: "FREE",
           consultasUtilizadas: 20,
           consultasRestantes: 0,
-          renovacao: "Meia-noite, horário de Brasília."
+
+          renovacao:
+            "Meia-noite, horário de Brasília."
         });
       }
     }
 
-    if (action === "ler_historico") {
-      const imagem = extrairImagem(req.body.imagem);
+    // ======================================
+    // AÇÃO: LER HISTÓRICO DO AVIATOR
+    // ======================================
 
-      const multiplicadores = await lerHistoricoImagem(
-        apiKey,
-        imagem,
-        modeloVIP
+    if (action === "ler_historico") {
+      const imagem = extrairImagem(
+        req.body.imagem
       );
+
+      const multiplicadores =
+        await lerHistoricoImagem(
+          apiKey,
+          imagem,
+          modeloVIP
+        );
 
       return res.status(200).json({
         sucesso: true,
         jogo: "Aviator",
+
         multiplicadores,
         quantidade: multiplicadores.length,
-        plano: plano.vip ? "VIP" : "FREE",
+
+        plano: plano.vip
+          ? "VIP"
+          : "FREE",
+
         consultasRestantes: plano.vip
           ? null
           : reserva.restantes,
+
         limiteDiario: plano.vip
           ? null
           : LIMITE_FREE_DIARIO
       });
     }
 
-    const historicoFeedback = Array.isArray(feedback)
-      ? feedback.slice(0, 20).map(item => ({
-          resultado: item.outcome,
-          multiplicador: item.multiplier || null
-        }))
-      : [];
+    // ======================================
+    // FEEDBACK
+    // ======================================
+
+    const historicoFeedback =
+      Array.isArray(feedback)
+        ? feedback.slice(0, 20).map(item => ({
+            resultado: item.outcome,
+            multiplicador: item.multiplier || null
+          }))
+        : [];
 
     let prompt;
-    let maxTokens = plano.vip ? 1800 : 850;
+
+    let maxTokens = plano.vip
+      ? 1800
+      : 850;
+
     let alvosRecentes = [];
 
-    if (jogo === "Aviator") {
-      const rodadasReais = Array.isArray(historicoReal)
-        ? historicoReal
-            .filter(valor =>
-              typeof valor === "string" &&
-              /^(?:\d{1,2})(?:[.,]\d{1,2})x$/i.test(valor)
-            )
-            .slice(0, 80)
-        : [];
+    // ======================================
+    // AVIATOR
+    // ======================================
 
-      alvosRecentes = Array.isArray(ultimosAlvos)
-        ? ultimosAlvos
-            .map(Number)
-            .filter(valor =>
-              Number.isFinite(valor) &&
-              valor >= 1.70 &&
-              valor <= 10
-            )
-            .slice(-8)
-        : [];
+    if (jogo === "Aviator") {
+      const rodadasReais =
+        Array.isArray(historicoReal)
+          ? historicoReal
+              .filter(valor =>
+                typeof valor === "string" &&
+                /^(?:\d{1,2})(?:[.,]\d{1,2})x$/i.test(valor)
+              )
+              .slice(0, 80)
+          : [];
+
+      alvosRecentes =
+        Array.isArray(ultimosAlvos)
+          ? ultimosAlvos
+              .map(Number)
+              .filter(valor =>
+                Number.isFinite(valor) &&
+                valor >= 1.70 &&
+                valor <= 10
+              )
+              .slice(-8)
+          : [];
 
       prompt = `
 Você é a inteligência ${plano.vip ? "VIP" : "FREE"} do NEXORA.
@@ -603,7 +825,13 @@ Responda SOMENTE com um número, por exemplo: 2.45
 `;
 
       maxTokens = 160;
+
     } else {
+
+      // ====================================
+      // TIGRE, TOURO E MIDAS
+      // ====================================
+
       prompt = `
 Você é a inteligência ${plano.vip ? "VIP AVANÇADA" : "FREE"} do NEXORA.
 
@@ -635,25 +863,42 @@ Não utilize multiplicadores do Aviator nos jogos PG.
 `;
     }
 
-    const conteudo = await chamarOpenRouter(
+    // ======================================
+    // CHAMADA DA INTELIGÊNCIA
+    // ======================================
+
+    const conteudo = await chamarIA(
       apiKey,
+
       [
         {
           role: "system",
           content: prompt
         },
+
         {
           role: "user",
+
           content: jogo === "Aviator"
             ? "Gere o alvo recreativo do Aviator."
             : `Faça a análise do módulo ${jogo}.`
         }
       ],
+
       maxTokens,
-      jogo === "Aviator" ? 0.85 : 0.2,
+
+      jogo === "Aviator"
+        ? 0.85
+        : 0.2,
+
       false,
+
       modeloVIP
     );
+
+    // ======================================
+    // RESULTADO AVIATOR
+    // ======================================
 
     if (jogo === "Aviator") {
       const correspondencia = conteudo.match(
@@ -661,7 +906,9 @@ Não utilize multiplicadores do Aviator nos jogos PG.
       );
 
       let numero = correspondencia
-        ? Number(correspondencia[0].replace(",", "."))
+        ? Number(
+            correspondencia[0].replace(",", ".")
+          )
         : NaN;
 
       if (
@@ -670,21 +917,35 @@ Não utilize multiplicadores do Aviator nos jogos PG.
         numero > 10.00
       ) {
         throw Object.assign(
-          new Error("A IA não gerou um multiplicador válido. Tente novamente."),
+          new Error(
+            "A IA não gerou um multiplicador válido. Tente novamente."
+          ),
           { statusCode: 502 }
         );
       }
 
-      if (alvosRecentes.includes(Number(numero.toFixed(2)))) {
+      if (
+        alvosRecentes.includes(
+          Number(numero.toFixed(2))
+        )
+      ) {
         const bloqueados = new Set(
-          alvosRecentes.map(valor => Number(valor.toFixed(2)))
+          alvosRecentes.map(valor =>
+            Number(valor.toFixed(2))
+          )
         );
 
-        bloqueados.add(Number(numero.toFixed(2)));
+        bloqueados.add(
+          Number(numero.toFixed(2))
+        );
 
         const alternativas = [];
 
-        for (let centavos = 170; centavos <= 1000; centavos++) {
+        for (
+          let centavos = 170;
+          centavos <= 1000;
+          centavos++
+        ) {
           const candidato = centavos / 100;
 
           if (!bloqueados.has(candidato)) {
@@ -693,48 +954,77 @@ Não utilize multiplicadores do Aviator nos jogos PG.
         }
 
         numero = alternativas[
-          Math.floor(Math.random() * alternativas.length)
+          Math.floor(
+            Math.random() * alternativas.length
+          )
         ];
       }
 
       return res.status(200).json({
         sucesso: true,
         jogo,
-        multiplicador: `${numero.toFixed(2)}x`,
-        analise: "Alvo recreativo gerado pela inteligência NEXORA.",
-        plano: plano.vip ? "VIP" : "FREE",
+
+        multiplicador:
+          `${numero.toFixed(2)}x`,
+
+        analise:
+          "Alvo recreativo gerado pela inteligência NEXORA.",
+
+        plano: plano.vip
+          ? "VIP"
+          : "FREE",
+
         consultasRestantes: plano.vip
           ? null
           : reserva.restantes,
+
         limiteDiario: plano.vip
           ? null
           : LIMITE_FREE_DIARIO
       });
     }
 
+    // ======================================
+    // RESULTADO TIGRE, TOURO E MIDAS
+    // ======================================
+
     return res.status(200).json({
       sucesso: true,
       jogo,
       analise: conteudo,
-      plano: plano.vip ? "VIP" : "FREE",
+
+      plano: plano.vip
+        ? "VIP"
+        : "FREE",
+
       consultasRestantes: plano.vip
         ? null
         : reserva.restantes,
+
       limiteDiario: plano.vip
         ? null
         : LIMITE_FREE_DIARIO
     });
 
   } catch (error) {
-    console.error("Erro interno NEXORA:", error);
+    console.error(
+      "Erro interno NEXORA:",
+      error
+    );
 
-    // Se a chamada falhou, devolve a consulta FREE reservada.
+    // Devolve consulta FREE quando a IA falha.
     if (reserva?.permitida) {
-      await devolverConsultaFree(uid, reserva.data);
+      await devolverConsultaFree(
+        uid,
+        reserva.data
+      );
     }
 
-    return res.status(error.statusCode || 500).json({
-      error: error.message ||
+    return res.status(
+      error.statusCode || 500
+    ).json({
+      error:
+        error.message ||
         "Erro interno da inteligência artificial."
     });
   }
